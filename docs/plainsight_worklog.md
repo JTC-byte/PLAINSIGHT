@@ -15,24 +15,6 @@ from defeating the shred mechanism.
 
 ---
 
-## 2026-11-12, the verify copies held cases only and a migration refuses a store holding a case that is not held (option B2), and his rulings on the three options papers recorded, under his clicks of 2026-11-12.
-
-**Class:** C with a design amendment (9.23) by the session's reading, his to confirm: `app/store/replay.py`, `app/__main__.py`, `app/refusals.py` and `app/tests/test_spine.py`. Not Class F by effect: the copy takes less than before, and nothing is held longer or reached anew.
-
-**The words this commit acts on.** His clicks in the PLAINSIGHT chat on 2026-11-12, on the three options papers the parent had drafted on claude-fable-5-2 and the session checked by their sha256 at 14:13 EST: "Yes, keep it" keeps CASE_ID_SPELLING_DIFFERS as it stands (option A1 of the amendment 9.21 paper); "Yes, adopt B2" orders this change; on slice 4, "Yes, 1C" (the board reads the manifests and the recorded events, labelled by source), "Yes, 2A" (case-scoped) and "Yes, 3B" (build now, the halt banner stating its evidence and its limit); and on LOCAL_ACTS, "Yes, draft form A" (closed acts only, a draft for his stamp, Class F by the paper's reading). The papers live outside the tree in `Z-ISR/_session-artifacts/2026-11-12-plainsight-team/`. This commit is made on his separate word, asked once the kernel gate and the hook have passed on this tree.
-
-**What exists now.** Amendment 9.23 states it: the verify's copy takes held cases only and the verify reports how many it did not compare; the migration use refuses with MIGRATION_CASE_NOT_HELD before writing. `python -m app rebuild --verify` on a store whose one case database is gone names the case, compares nothing, reports one case not compared and exits 0, where before it stopped on an uncaught error. The suite collects 333 tests, 180 of them paired negative controls.
-
-**What is not claimed.** What a migration carries for a closed case is not decided; it refuses. Whether the verify exits 1 on an open row whose case database is gone is his. Slice 4 and the LOCAL_ACTS draft are not in this commit.
-
-**Agent involvement.** This session, plainsight-5 on Opus 5.5, wrote the change and these records in the worktree of branch verify-held-only-2026-11-12, from `7e142d4`. No agent read it and no workflow ran.
-
-**Battery.** The spine and store tests and the paired controls for the touched checks, 17 passed, each new check seen failing under its breaker. The kernel gate and the pre-commit hook run on the staged tree under the estate's heavy-run lock after this paragraph is written; their stamps are in the commit message and the lane folder. Nothing is pushed.
-
-**Open.** His: this commit's class; the verify's exit code on an open row whose database is gone; slice 4 as he decided it, built next; the LOCAL_ACTS form A draft for his stamp; when pushing resumes, one push carrying `8fd1c08`, `92cf511`, `7e142d4` and this commit under a written case; act 4 of the demo after his review; the request to GitHub Support; the bundle; Saturday's rotation; and everything the previous entries list.
-
----
-
 ## 2026-11-14, the showcase front end, a second front end beside the classic one, with a display overlay and a case pack, read twice by a second model, under the maintainer's clicks of 2026-11-13 and 2026-11-14.
 
 **Class:** C with a design amendment (9.24): a second static front end over the same routes, a reader for a display file, and their tests. His answer of 2026-11-14 keeps it as a local Class C commit after B2. Not Class F by effect: the page reads through GET only, a display file enters no store, and no allowlist, connector or retention rule changes.
@@ -194,3 +176,21 @@ from defeating the shred mechanism.
 **Battery.** After the fixes: test_showcase.py, test_static.py and test_http.py, 96 passed; their controls, 254 passed; hygiene exit 0; `git diff --cached --check` clean. The kernel gate and the pre-commit hook run on the staged tree under the heavy-run lock after this paragraph is written; their stamps are in the commit message and the lane folder, and a failure of either stops the commit.
 
 **Open.** The maintainer's: the class of 9.31 and of any server change that fills `evidence`; the web's height against overlap; and everything the previous entries list. The lane's: the web viewed with the pane shown and on the projector.
+
+---
+
+## 2026-11-24, the rest of the P6 read built: reads and writes meet the page rule before any store is opened, each workspace key takes one shape, act keys wait after the window gains focus, only three route headers leave the server, and four smaller edges closed, read by a second model, under the maintainer's delegation of 2026-11-24.
+
+**Class:** C by the lane's reading, each part a tightening of the HTTP boundary or the workspace store, with the two choices 9.27 left to him that it makes, Cross-Origin-Opener-Policy and the one second of the focus gate, and the shapes of four unwritten workspace keys, recorded as readings that await his confirmation. `app/http/server.py`, `routes.py`, `acts.py`, `notice.schema.json`, `app/refusals.py`, `app/store/kv.py`, `app/static/app.js`, the new `app/static/focusgate.js`, four test modules, amendment 9.32, `app/README.md`, the app-tests note in `tools/validate_conformance.py`, and the records. No doctrine, schema, policy, ontology or generated file changes, and no stored row.
+
+**The words this commit acts on.** At about 15:56 EST on 2026-11-24 the maintainer pasted his delegation for the week into the PLAINSIGHT chat; among its lines: "Merge and commit locally when green and your doctrine allows." It names the parent `local_4c1d976f-68fa-4005-a57a-f429003c9ac9` and binds its verbatim relays of his lines of 13:58:35 and 14:04:00 that day, among them "Yes, when green". Amendment 9.28 had named these findings "the maintainer's to decide or the lane's next change", and the lane's weighing of 2026-11-18 recommended them; no decision of his is taken here.
+
+**What exists now.** A GET under `/api/`, and every write, meets the Sec-Fetch-Site rule, and a write its Origin rule too, before the case registry is read, so a request a page on another site sent opens no store; ORIGIN_REFUSED says so for a read. Each workspace key takes one shape in `kv.SHAPES`, and KV_VALUE_REFUSED states that rule. An act key does nothing for one second after the window loads, gains focus or is restored, unless a pointer has been pressed since, judged at the keydown time on a clock that does not step; every response carries Cross-Origin-Opener-Policy: same-origin. Of a route's own headers only Content-Type, Set-Cookie and Location are sent. An act refused for an unknown key names no key; the bind looks up no name; the notice schema bounds a uuid at 36 characters; a prose in_course_of is pinned as refused by the model. The suite collects 702 tests, 471 of them paired negative controls.
+
+**What is not claimed.** No browser was run, so Sec-Fetch-Site on a GET and an EventSource, the opener policy and the order of focus and pointerdown are read from the standards. A page route that names a case still reads the registry for a cross-site request. The focus gate covers the first second only. A2, A9's number, the acts route's closing of four fields, and the remaining nits are not built.
+
+**Agent involvement.** plainsight-10 (claude-opus-5-5 at high) built the change from about 15:03 to 15:15 in `ps-wt/p6-rest` on `4740ec8`, then a second round after the read. A claude-fable-5-2 subagent at max read the first round from 15:15:47 to about 15:55 in estate slot 2 and returned COMMIT WITH FIXES: two must-fixes (ORIGIN_REFUSED's and KV_VALUE_REFUSED's texts stated the old rules), nine should-fixes and twelve nits. Both must-fixes, all nine should-fixes and eight nits are taken; the four left are a count of `Store.open` in place of `routes.registered` in the read check, the empty value and a two-line header on a read, a control for each listener of the gate, and the view segment's tokens. The read is in the lane folder of 2026-11-24.
+
+**Battery.** Before the read, the whole application suite: 697 passed and 1 skipped (the operator-gated Postgres docker test), 13 minutes 45 seconds, node required. After the fixes: test_static.py, test_kv.py and the touched checks of test_http.py and test_acts.py pass, and every control of the change and of the modules it touches fails its check; hygiene exit 0; `git diff --check` clean. The kernel gate and the pre-commit hook run on the staged tree under the heavy-run lock after this paragraph is written; their stamps are in the commit message and the lane folder, and a failure of either stops the commit.
+
+**Open.** The maintainer's: whether 9.32 stands, its two readings and the four shapes; A2 and A9's number; the class of amendments 9.28 to 9.32; the web's height against overlap. The lane's: the audit of the week, which a session of the lane runs read-only from 15:56.

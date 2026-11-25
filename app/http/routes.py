@@ -581,14 +581,14 @@ def h_kv_get(app, params, query, body) -> Response:
 
 
 def h_kv_put(app, params, query, body) -> Response:
-    """Write workspace keys: closed keys, and values that are numbers, booleans, closed tokens or uuids."""
+    """Write workspace keys: closed keys, each value of the one shape its key takes (kv.SHAPES, amendment 9.32)."""
     case_id = params["case"]
     if not isinstance(body, dict) or not body:
         raise Refusal("BODY_REFUSED", "route: kv takes a JSON object of workspace keys")
     for key, value in body.items():
         if key not in kv.KEYS:
             raise Refusal("KV_KEY_REFUSED")
-        if params["view"] not in kv.TOKENS or not kv.legal_value(value):
+        if params["view"] not in kv.TOKENS or not kv.legal_value(key, value):
             raise Refusal("KV_VALUE_REFUSED", f"key={key}")
     with case_store(app.root, case_id, write=True) as store:
         for key, value in sorted(body.items()):

@@ -22,6 +22,41 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-24. The rest of the P6 read: the page rule before any store is opened, one shape per workspace key, act keys held after focus, three route headers, and four smaller edges (amendment 9.32).**
+
+  **What changed.** A GET under `/api/`, and every write, meets the
+  Sec-Fetch-Site rule, and a write its Origin rule too, before the case
+  registry is read, so a request a page on another site sent opens no store.
+  Each workspace key takes one shape in `kv.SHAPES`. An act key does nothing
+  for one second after the window loads, gains focus or is restored, unless a
+  pointer has been pressed since. Every response carries
+  Cross-Origin-Opener-Policy: same-origin, and of a route's own headers only
+  Content-Type, Set-Cookie and Location are sent. An act refused for an
+  unknown key names no key, the server binds without a name lookup, the
+  notice schema bounds a uuid at 36 characters, and a prose in_course_of on a
+  VERIFY is pinned as refused.
+
+  **Which surfaces moved.** `app/http/server.py`, `app/http/routes.py`,
+  `app/http/acts.py`, `app/http/notice.schema.json`, `app/refusals.py`,
+  `app/store/kv.py`, `app/static/app.js`, `app/static/focusgate.js` (new),
+  `app/tests/test_http.py`, `app/tests/test_kv.py`, `app/tests/test_acts.py`,
+  `app/tests/test_static.py`, `app/README.md`, `docs/PLAINSIGHT-design.md`
+  (9.32), the app-tests note in `tools/validate_conformance.py`, the handoff,
+  the worklog and its archive, this file.
+
+  **Validation.** 471 paired controls, twenty-three more. A Fable 5.2 read
+  returned COMMIT WITH FIXES; its two must-fixes, nine should-fixes and eight
+  of its twelve nits are taken. The kernel gate and the hook ran on the staged
+  tree under the heavy-run lock. On 2026-11-25 at 16:34:09 the maintainer kept
+  9.28 to 9.32 as built, 9.32's one-second focus gate, narrowest shapes and
+  opener policy on every response included.
+
+  **What did not change.** No doctrine, schema, policy, ontology or generated
+  file, and no stored row: a workspace row written before this change in a
+  shape now refused stays stored and is read back as written. No browser was
+  run. A2, A9's number and the acts route's closing of four fields are not
+  built. Nothing is pushed by this commit.
+
 - **2026-11-18. An evidence snapshot in the Lineage Drawer, and a less crowded Connections web.**
 
   **What changed.** The drawer draws an optional `evidence` object as a

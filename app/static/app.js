@@ -4,7 +4,7 @@
 // with working back navigation. A URL carries uuids and fixed words only. The
 // client keeps no case material: it never touches browser storage of any kind
 // (doctrine/EGRESS.md EG-3), and per-viewer state goes to workspace_kv through
-// PUT /api/kv/<case>/<view>, which takes closed keys and opaque values only.
+// PUT /api/kv/<case>/<view>, which takes closed keys, each in one shape (amendment 9.32).
 // Every node is inert: selecting one fills the INSPECTOR and nothing else. An
 // analyst act is a deliberate keystroke that POSTs one closed body to /acts,
 // which the server mints and sends through the door (views/acts.js).
@@ -16,6 +16,7 @@ import { renderPaths, renderList } from "./views/paths.js";
 import { renderCollection } from "./views/collection.js";
 import { openStream } from "./views/stream.js";
 import { KEY_ACTS, mergeSheet, cancelPending, reviewStrip } from "./views/acts.js";
+import { actKeyHeld } from "./focusgate.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VIEWS = ["dossier", "web", "paths", "list", "collection"];
@@ -410,9 +411,22 @@ function keyName(e) {
   return e.key;
 }
 
-function run(binding) {
+// The act-key focus gate (focusgate.js, amendment 9.32): the page's load counts
+// as a focus, and a pointer pressed anywhere in the window lifts the gate.
+// Times are read from performance.now(), which a change of the wall clock
+// does not step.
+let focusedAt = performance.now();
+let pointerAt = null;
+
+// `at` is when the key went down: a lone ? runs after a timer, and the gate
+// judges the keystroke, not the timer.
+function run(binding, at = performance.now()) {
   if (!binding) return;
   if (!binding.built) { say(`${binding.key}: ${binding.label} is not built in this slice; nothing was recorded`); return; }
+  if (actKeyHeld(binding.action, at, focusedAt, pointerAt)) {
+    say(`${binding.key}: HELD, nothing was recorded: this window loaded or gained focus under a second ago and no click has come since. Click the page, or press ${binding.key} again in a moment`);
+    return;
+  }
   const fn = ACTIONS[binding.action];
   if (fn) fn();
 }
@@ -434,20 +448,20 @@ function onKey(e) {
   const name = keyName(e);
   if (controlKeeps(e.target, name)) return;
   const keys = state.keymap ? state.keymap.keys : [];
-  const now = Date.now();
+  const now = performance.now();
   const seq = lastKey && now - lastAt < 500 ? `${lastKey} ${name}` : null;
   lastKey = name;
   lastAt = now;
   if (name === "?") {
-    if (pendingQuestion) { clearTimeout(pendingQuestion); pendingQuestion = null; lastKey = null; run(keys.find((k) => k.key === "? ?")); }
-    else pendingQuestion = setTimeout(() => { pendingQuestion = null; run(keys.find((k) => k.key === "?")); }, 450);
+    if (pendingQuestion) { clearTimeout(pendingQuestion); pendingQuestion = null; lastKey = null; run(keys.find((k) => k.key === "? ?"), now); }
+    else pendingQuestion = setTimeout(() => { pendingQuestion = null; run(keys.find((k) => k.key === "?"), now); }, 450);
     e.preventDefault();
     return;
   }
   const pair = seq && keys.find((k) => k.key === seq);
-  if (pair) { e.preventDefault(); lastKey = null; run(pair); return; }
+  if (pair) { e.preventDefault(); lastKey = null; run(pair, now); return; }
   const single = keys.find((k) => k.key === name);
-  if (single) { e.preventDefault(); run(single); }
+  if (single) { e.preventDefault(); run(single, now); }
 }
 
 async function boot() {
@@ -455,6 +469,10 @@ async function boot() {
   state.keymap = km.ok ? km.body : { keys: [] };
   readURL();
   document.addEventListener("keydown", onKey);
+  window.addEventListener("focus", () => { focusedAt = performance.now(); });
+  // A page the back-forward cache restores fires pageshow and no load or focus.
+  window.addEventListener("pageshow", () => { focusedAt = performance.now(); });
+  document.addEventListener("pointerdown", () => { pointerAt = performance.now(); }, true);
   window.addEventListener("popstate", () => { readURL(); render(); });
   document.getElementById("view").addEventListener("click", (e) => {
     const g = e.target.closest ? e.target.closest("[data-node]") : null;

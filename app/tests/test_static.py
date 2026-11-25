@@ -820,6 +820,108 @@ def test_the_page_sends_writes_the_server_admits(ctx):
     check_the_page_sends_writes_the_server_admits(ctx)
 
 
+# ---------------------------------------------------------------------------
+# the act-key focus gate (the P6 read's A7, amendment 9.32)
+# ---------------------------------------------------------------------------
+
+
+def focusgate_js() -> str:
+    return (STATIC / "focusgate.js").read_text(encoding="utf-8")
+
+
+FOCUS_HARNESS = """
+import { actKeyHeld, ACT_ACTIONS, FOCUS_GATE_MS } from "./focusgate.mjs";
+const t = 100000;
+console.log(JSON.stringify({
+  acts: [...ACT_ACTIONS].sort(),
+  gate: FOCUS_GATE_MS,
+  inside: actKeyHeld("ignore", t + 10, t, null),
+  inside_after_old_pointer: actKeyHeld("ignore", t + 10, t, t - 5),
+  after: actKeyHeld("ignore", t + FOCUS_GATE_MS, t, null),
+  pointer_since: actKeyHeld("ignore", t + 10, t, t + 5),
+  not_an_act: actKeyHeld("row_next", t + 10, t, null),
+}));
+"""
+
+
+def _act_actions_in_app_js() -> list[str]:
+    """The ACTIONS entries of app.js that send an act or open the Merge Sheet, read from the source."""
+    actions = app_js().split("const ACTIONS = {", 1)[1].split("\n};\n", 1)[0]
+    return sorted(re.findall(r"^\s+(\w+): \(\) => (?:withSelected\(KEY_ACTS\.|mergeSheet\()", actions, re.MULTILINE))
+
+
+def check_act_keys_wait_after_the_window_gains_focus(ctx):
+    """An act key does nothing for FOCUS_GATE_MS after the window gains focus with no pointer press since (the P6
+    read's A7, amendment 9.32): a page on another site that opened this one cannot have one typed key land an act.
+    Run under node: a key inside the interval is held, one after it runs, a pointer press since the focus lifts
+    the gate and one before it does not, and a key that sends no act is never held. The gate's list of acts is
+    every ACTIONS entry of app.js that sends an act or opens the Merge Sheet, and app.js runs the gate in run()
+    before any binding, counts the page's load as a focus, and listens for focus and for pointerdown."""
+    from app.tests.test_showcase import run_node
+
+    got = run_node(ctx, "focus-harness", {"focusgate.mjs": focusgate_js(), "harness.mjs": FOCUS_HARNESS},
+                   "the act-key focus gate")
+    assert got["acts"] == _act_actions_in_app_js(), \
+        f"the focus gate's acts {got['acts']} are not the acts app.js binds {_act_actions_in_app_js()}"
+    assert got["gate"] > 0
+    assert got["inside"] and got["inside_after_old_pointer"], "an act key pressed just after the window gained focus ran"
+    assert not got["after"], "an act key was held after the interval"
+    assert not got["pointer_since"], "an act key was held after a pointer press in the window"
+    assert not got["not_an_act"], "a key that sends no act was held"
+    js = app_js()
+    run_fn = js.split("function run(binding, at = performance.now()) {", 1)[1].split("\n}\n", 1)[0]
+    gate_at, call_at = run_fn.find("actKeyHeld(binding.action, at,"), run_fn.find("ACTIONS[binding.action]")
+    assert 0 <= gate_at < call_at, "run() does not hold an act key, judged at its keydown time, before it calls the binding"
+    on_key = js.split("function onKey(e) {", 1)[1].split("\n}\n", 1)[0]
+    assert on_key.count("run(") == on_key.count(", now)"), "onKey runs a binding without its keydown time"
+    assert 'import { actKeyHeld } from "./focusgate.js";' in js
+    assert "let focusedAt = performance.now();" in js, "the page's load is not counted as a focus"
+    assert 'window.addEventListener("focus", () => { focusedAt = performance.now(); });' in js
+    assert 'window.addEventListener("pageshow", () => { focusedAt = performance.now(); });' in js
+    assert 'document.addEventListener("pointerdown", () => { pointerAt = performance.now(); }, true);' in js
+    assert "Date.now()" not in run_fn + on_key, "the gate reads the wall clock, which a clock change steps"
+
+
+def break_focus_gate_never_holds(ctx):
+    real = focusgate_js()
+    ctx.mp.setattr(sys.modules[__name__], "focusgate_js", lambda: real.replace(
+        "  return now - focusedAt < FOCUS_GATE_MS;", "  return false;"))
+
+
+def break_focus_gate_lacks_ignore(ctx):
+    real = focusgate_js()
+    ctx.mp.setattr(sys.modules[__name__], "focusgate_js", lambda: real.replace('"exclude", "ignore", ', '"exclude", '))
+
+
+def break_focus_gate_ignores_the_pointer(ctx):
+    real = focusgate_js()
+    ctx.mp.setattr(sys.modules[__name__], "focusgate_js", lambda: real.replace(
+        "  if (pointerAt !== null && pointerAt >= focusedAt) return false;\n", ""))
+
+
+def break_run_without_the_gate(ctx):
+    real = app_js()
+    ctx.mp.setattr(sys.modules[__name__], "app_js", lambda: real.replace(
+        "  if (actKeyHeld(binding.action, at, focusedAt, pointerAt)) {", "  if (false) {"))
+
+
+def break_question_judged_at_its_timer(ctx):
+    """The lone ? judged when its 450 ms timer fires, so it is held 550 ms and not one second."""
+    real = app_js()
+    ctx.mp.setattr(sys.modules[__name__], "app_js", lambda: real.replace(
+        'run(keys.find((k) => k.key === "?"), now); }, 450);', 'run(keys.find((k) => k.key === "?")); }, 450);'))
+
+
+def break_load_not_counted_as_a_focus(ctx):
+    real = app_js()
+    ctx.mp.setattr(sys.modules[__name__], "app_js", lambda: real.replace(
+        "let focusedAt = performance.now();", "let focusedAt = -Infinity;"))
+
+
+def test_act_keys_wait_after_the_window_gains_focus(ctx):
+    check_act_keys_wait_after_the_window_gains_focus(ctx)
+
+
 CONTROLS = [
     ("the keymap gains a d", check_keymap_is_a_subset_of_8_6, break_keymap_gains_d),
     ("a planted storage call", check_static_uses_no_storage_canvas_or_host, break_planted_storage_call),
@@ -875,4 +977,11 @@ CONTROLS = [
     ("the pages carry the notranslate meta inside a template", check_text_fields_opt_out_of_spellcheck_autofill_and_translation, break_pages_carry_the_meta_in_a_template),
     ("sendJSON spreads a constant's options into its own", check_the_page_sends_writes_the_server_admits, break_send_json_spreads_defaults),
     ("sendJSON assigns a constant's options into its own", check_the_page_sends_writes_the_server_admits, break_send_json_assigns_defaults),
+    # the P6 read's A7, built on 2026-11-24 (amendment 9.32)
+    ("the focus gate never holds", check_act_keys_wait_after_the_window_gains_focus, break_focus_gate_never_holds),
+    ("the focus gate lacks ignore", check_act_keys_wait_after_the_window_gains_focus, break_focus_gate_lacks_ignore),
+    ("the focus gate ignores a pointer press", check_act_keys_wait_after_the_window_gains_focus, break_focus_gate_ignores_the_pointer),
+    ("run() without the gate", check_act_keys_wait_after_the_window_gains_focus, break_run_without_the_gate),
+    ("the lone ? judged at its timer", check_act_keys_wait_after_the_window_gains_focus, break_question_judged_at_its_timer),
+    ("the page's load not counted as a focus", check_act_keys_wait_after_the_window_gains_focus, break_load_not_counted_as_a_focus),
 ]

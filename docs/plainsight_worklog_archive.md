@@ -5347,3 +5347,21 @@ this chat.
 **Open.** His: this commit's class; when pushing resumes, one push carrying `8fd1c08`, `92cf511` and this commit, under a written case the hook reads; LOCAL_ACTS; slice 4's three decisions; CASE_ID_SPELLING_DIFFERS; `rebuild --verify` on a case whose database is gone; act 4 of the demo after his review; the request to GitHub Support; the pre-rewrite bundle once Support has acted; Saturday's rotation; and everything the previous entries list.
 
 ---
+
+## 2026-11-12, the verify copies held cases only and a migration refuses a store holding a case that is not held (option B2), and his rulings on the three options papers recorded, under his clicks of 2026-11-12.
+
+**Class:** C with a design amendment (9.23) by the session's reading, his to confirm: `app/store/replay.py`, `app/__main__.py`, `app/refusals.py` and `app/tests/test_spine.py`. Not Class F by effect: the copy takes less than before, and nothing is held longer or reached anew.
+
+**The words this commit acts on.** His clicks in the PLAINSIGHT chat on 2026-11-12, on the three options papers the parent had drafted on claude-fable-5-2 and the session checked by their sha256 at 14:13 EST: "Yes, keep it" keeps CASE_ID_SPELLING_DIFFERS as it stands (option A1 of the amendment 9.21 paper); "Yes, adopt B2" orders this change; on slice 4, "Yes, 1C" (the board reads the manifests and the recorded events, labelled by source), "Yes, 2A" (case-scoped) and "Yes, 3B" (build now, the halt banner stating its evidence and its limit); and on LOCAL_ACTS, "Yes, draft form A" (closed acts only, a draft for his stamp, Class F by the paper's reading). The papers live outside the tree in `Z-ISR/_session-artifacts/2026-11-12-plainsight-team/`. This commit is made on his separate word, asked once the kernel gate and the hook have passed on this tree.
+
+**What exists now.** Amendment 9.23 states it: the verify's copy takes held cases only and the verify reports how many it did not compare; the migration use refuses with MIGRATION_CASE_NOT_HELD before writing. `python -m app rebuild --verify` on a store whose one case database is gone names the case, compares nothing, reports one case not compared and exits 0, where before it stopped on an uncaught error. The suite collects 333 tests, 180 of them paired negative controls.
+
+**What is not claimed.** What a migration carries for a closed case is not decided; it refuses. Whether the verify exits 1 on an open row whose case database is gone is his. Slice 4 and the LOCAL_ACTS draft are not in this commit.
+
+**Agent involvement.** This session, plainsight-5 on Opus 5.5, wrote the change and these records in the worktree of branch verify-held-only-2026-11-12, from `7e142d4`. No agent read it and no workflow ran.
+
+**Battery.** The spine and store tests and the paired controls for the touched checks, 17 passed, each new check seen failing under its breaker. The kernel gate and the pre-commit hook run on the staged tree under the estate's heavy-run lock after this paragraph is written; their stamps are in the commit message and the lane folder. Nothing is pushed.
+
+**Open.** His: this commit's class; the verify's exit code on an open row whose database is gone; slice 4 as he decided it, built next; the LOCAL_ACTS form A draft for his stamp; when pushing resumes, one push carrying `8fd1c08`, `92cf511`, `7e142d4` and this commit under a written case; act 4 of the demo after his review; the request to GitHub Support; the bundle; Saturday's rotation; and everything the previous entries list.
+
+---

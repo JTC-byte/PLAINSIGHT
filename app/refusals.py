@@ -249,10 +249,12 @@ REFUSALS: dict[str, Code] = {
         ),
         _c(
             "KV_VALUE_REFUSED",
-            "a workspace_kv value that is not a number, a boolean, a closed token or a uuid",
-            "doctrine/EGRESS.md EG-3: no case material reaches per-viewer state",
-            "store the node or event uuid instead of any text",
-            "store a closed token such as a view or sector name",
+            "a workspace_kv value outside the one shape its key takes, so nothing was written",
+            "doctrine/EGRESS.md EG-3: no case material reaches per-viewer state; docs/PLAINSIGHT-design.md "
+            "amendment 9.32: each workspace key takes one shape",
+            "store focus as a uuid, hops as 1 to 3, drawer as open or closed, and scroll as a number from 0",
+            "store sort as a column and an order, columns as distinct columns, and collapsed as distinct sectors "
+            "or uuids, never as text",
         ),
         # -- the HTTP layer (app/http/) ------------------------------------
         _c(
@@ -344,14 +346,15 @@ REFUSALS: dict[str, Code] = {
         ),
         _c(
             "ORIGIN_REFUSED",
-            "a write whose Origin header is not this server's own origin, or whose Sec-Fetch-Site header is "
-            "neither same-origin nor none, refused before its body was read, so the body was discarded "
-            "unparsed and nothing was written",
-            "docs/PLAINSIGHT-design.md amendment 9.27: a POST or PUT is authorized by the page that sent it as "
-            "well as by the session cookie, because a page on another port of this host is the same site, so "
-            "the browser attaches the cookie to that page's requests under SameSite=Strict",
-            "send the write from the page the serve command printed, whose origin is this server's own",
-            "from a client that is not a browser, send neither header, and send the cookie and an "
+            "a write whose Origin header is not this server's own origin, or a write or a read under /api/ whose "
+            "Sec-Fetch-Site header is neither same-origin nor none, refused before any case store was opened: "
+            "a write's body was discarded unparsed and nothing was written, and a read answered nothing",
+            "docs/PLAINSIGHT-design.md amendments 9.27 and 9.32: a POST or PUT, and a GET under /api/, is "
+            "authorized by the page that sent it, because a page on another port of this host is the same site, "
+            "so the browser attaches the cookie to that page's requests under SameSite=Strict",
+            "send the request from the page the serve command printed, whose origin is this server's own, or "
+            "open a read's URL from the address bar rather than from a link on another site",
+            "from a client that is not a browser, send neither header; a write also sends the cookie and an "
             "application/json body",
         ),
         _c(

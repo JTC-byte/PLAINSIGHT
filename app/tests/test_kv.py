@@ -25,12 +25,12 @@ def check_free_string_refused(ctx):
 
 
 def break_kv_validator_removed(ctx):
-    ctx.mp.setattr(kv, "legal_value", lambda value: True)
+    ctx.mp.setattr(kv, "legal_value", lambda key, value: True)
 
 
 def break_kv_list_branch_open(ctx):
     real = kv.legal_value
-    ctx.mp.setattr(kv, "legal_value", lambda value: True if isinstance(value, list) else real(value))
+    ctx.mp.setattr(kv, "legal_value", lambda key, value: True if isinstance(value, list) else real(key, value))
 
 
 def test_free_string_refused(ctx):

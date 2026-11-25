@@ -12,11 +12,9 @@ which is the failure mode this cap prevents.
 `8583132`: Step 9, Step 12's manifest schema and harness, Step 10 drafted, the
 first connector on cassettes, and the application's first slice. Section 1
 states which done-whens hold and which are unmet by design.
-**Date:** 2026-11-18. This file's commit adds evidence snapshots and a calmer web (9.31).
-Before it, `main` == `origin/main` == `71b7112`, and
-`github-usage-2026-11-11` holds `8fd1c08`, `92cf511`, `7e142d4`, `09caa88`,
-`1aedf36`, `59cb0cf`, `d586f22`, `1393687`, `34c442b`, `abb7778`, `c135e4c`,
-`07a332e`, unpushed.
+**Date:** 2026-11-24. This file's commit builds the rest of the P6 read (9.32).
+Before it, `main` == `origin/main` == `github-usage-2026-11-11` == `4740ec8`,
+pushed on 2026-11-18 with CI run 44430764430 green on every step.
 **Doctrine:** 58 criteria across four rank-1 files plus advisory HYGIENE.md,
 every conclusion stamped, every basis unstamped. Since `4e6abda` two doctrine
 passages changed: SS-14 item 3's enforcement state on 2026-11-11, and RT-11's
@@ -33,37 +31,38 @@ own transcript and read his lines first. Since about 14:22 on 2026-11-18 a
 local commit or merge that tests green with controls, with good records, and
 holds against doctrine is made under his delegation, confirmed in the PLAINSIGHT
 chat; a push, Class F decision, deploy, tag, mint or secret takes his word there.
-This commit is made on the local branch `evidence-web-2026-11-18`, from
-`07a332e`, in a worktree, under it, and is not pushed: no push is made in
-this repository until he lifts the rule of 2026-11-11, and
-`.githooks/pre-push` refuses one that names no written case (`AGENTS.md`
-section 5). The records are under `Z-ISR/_session-artifacts/` (section 6):
-this commit's in `2026-11-18-plainsight-lane/`, the two before it in
-`2026-11-16-` and `2026-11-17-plainsight-lane/`, and his 28-item queue, none
+This commit is made on the local branch `p6-rest-2026-11-24`, from `4740ec8`,
+in a worktree, under his delegation of 2026-11-24 pasted in the PLAINSIGHT chat
+("Merge and commit locally when green and your doctrine allows"), and is not
+pushed; a push needs its written case, and `.githooks/pre-push` refuses one
+that names none (`AGENTS.md` section 5). The records are under `Z-ISR/_session-artifacts/` (section 6):
+this commit's in `2026-11-24-plainsight-lane/`, the four before it in
+`2026-11-18-plainsight-lane/`, and his 28-item queue, none
 answered, in `2026-09-30-plainsight-overnight/MAINTAINER_QUEUE.md`.
 
 ---
 
 ## 0. The five questions, for the commit that carries this file
 
-**What changed and why.** He asked for a snapshot of the source behind each
-claim, "like a screenshot", and a less crowded web. The drawer draws an
-evidence capture frame a case pack can supply, the server sends none (EG-2,
-EG-5, 9.4), and the web opens at 2 hops with labels on demand (9.31).
+**What changed and why.** Amendment 9.28 left P6's A5, A8, A7, A14, A18, A19
+and the notice uuid as the lane's next change. A read or write a page on
+another site sent is refused before any store is opened, each workspace key
+takes one shape, act keys wait a second after focus, only three route headers
+leave the server, and four edges close (9.32).
 
-**Which surfaces moved.** `app/showcase/` (three new modules, the drawer,
-the web, the API helper, CSS), `app/tests/test_showcase.py`, the CI workflow,
-`app/README.md`, 9.31, the gate note and the records.
+**Which surfaces moved.** `app/http/` (server, routes, acts, the notice
+schema), `app/refusals.py`, `app/store/kv.py`, `app/static/app.js` and the new
+`focusgate.js`, four test modules, `app/README.md`, 9.32, the gate note and
+the records.
 
-**What validation ran and what passed.** 448 paired controls; a Fable 5.2
-read, both must-fixes and seven should-fixes taken; the kernel gate under the
-heavy-run lock and the hook. No CI run.
+**What validation ran and what passed.** 471 paired controls; a Fable 5.2
+read, both must-fixes, nine should-fixes and eight nits taken; the kernel gate
+under the heavy-run lock and the hook.
 
-**Whether a release baseline changed.** No tag exists. This commit is
-local, and `main` is `71b7112`.
+**Whether a release baseline changed.** No tag exists; this commit is local.
 
 **What remains open or deferred.** The maintainer's: the class of the guard's
-change, A2 and A9 (9.28); DISCARD_SECONDS and the five items 9.27 leaves unbuilt; APP-R35 to APP-R38; the Tools tab; LOCAL_ACTS
+change, A2 and A9 (9.28); whether 9.32 stands with its two readings and four shapes; DISCARD_SECONDS and the five items 9.27 leaves unbuilt; APP-R35 to APP-R38; the Tools tab; LOCAL_ACTS
 form A; one push under a written case; act 4 of the demo; the GitHub Support
 request; the bundle; the rotation. Sections 3 and 4 hold the rest.
 
@@ -116,10 +115,10 @@ cancel window, the INSPECTOR's adjudications, and `runner/watchdog.py`; on
 LOCAL an act lands nowhere until he sets `LOCAL_ACTS` in `app/config.py`
 (reading APP-R31). **The showcase (2026-11-14)** is a second, read-only
 front end served with `--ui showcase`; **slice 4** of that day adds the
-COLLECTION board on key 5 (section 2). 672 tests with 448 paired
-negative controls since amendment 9.31, in the kernel gate, `make test` and
+COLLECTION board on key 5 (section 2). 702 tests with 471 paired
+negative controls since amendment 9.32, in the kernel gate, `make test` and
 CI and not in the hook or preflight (APP-R30). Its design departures from
-`docs/PLAINSIGHT-design.md` are amendments 9.1 to 9.31 at the end of that file,
+`docs/PLAINSIGHT-design.md` are amendments 9.1 to 9.32 at the end of that file,
 each dated, each his to decide.
 
 The operator's goal, stated 2026-09-08, is a first full investigation against
@@ -164,7 +163,7 @@ exists and has never run.
 | `runner/retention_sweep.py`, `runner/verify_shred.py` | **Committed 2026-11-09, drafted refusing.** The sweep decides every case, refuses every due one, deletes nothing and writes its heartbeat per held case last; verify_shred runs the five checks as PASS, FAIL or NOT RUN, has no passing path for checks 1, 2 and 4, and reports no pass while the fixture is unstamped; check 3 fails on a file SQLite keeps beside the case database; readings RS-R1 to RS-R8 in the docstrings; 14 checks and 44 controls in `app/tests/test_retention_sweep.py`. The four reads' open findings are listed in the worklog entry of 2026-11-09 under What is not claimed, and `app/README.md` names the behaviours with no control. The shred, the ledger and the receipt wait on the ISOLATED store and his stamps. |
 | `runner/subject_guard.py`, `runner/tests/` | **Committed in `8583132`, drafted UNRATIFIED.** `evaluate()` returns a Decision that serializes as a COLLECT_EVENT; the live pin refuses at step 1; 22 tests under pytest and as a script; readings SG-R1 to SG-R18 in the docstring. `runner/dispatch_allowlist.yaml` does not exist. |
 | `connectors/sherlock/` | **Committed in `8583132`.** `manifest.yaml`, `adapter.py` (parse, emit, permit-gated invoke), `site_facts.json` (481 sites from `data.json` at 9100f9d), three hand-built cassettes, `fixtures.jsonl`, 51 tests, `README.md` with SH-R1 to SH-R18. Never run. |
-| `app/` | **Committed in `8583132`.** 59 files: the store, the ingest door, projections, rebuild and replay, the loopback server, the social web view, the Lineage Drawer, PATHS, DOSSIER, INSPECTOR, SSE, the static front end, `README.md`, and 195 tests with 91 paired controls. Readings APP-R1 to APP-R30. In the kernel gate, `make test` and CI. **Since 2026-11-16** the server refuses a write before its body is read unless its Origin, Sec-Fetch-Site, token and Content-Type admit it, discards a refused write's body unparsed so that its refusal reaches the page, binds for exclusive use where the platform offers it, reports a bind the platform refuses as BIND_REFUSED_PORT, and every text field of both front ends carries the five attributes (amendment 9.27). **Since 2026-11-18** the egress guard compares what can carry a case value and not, outside a refusal's detail and the deep dive's body, the server's own words; the cookie is read pair by pair; a sixth attribute, writingsuggestions, is set; a port out of range and a uuid with a newline are refused (amendment 9.28). |
+| `app/` | **Committed in `8583132`.** 59 files: the store, the ingest door, projections, rebuild and replay, the loopback server, the social web view, the Lineage Drawer, PATHS, DOSSIER, INSPECTOR, SSE, the static front end, `README.md`, and 195 tests with 91 paired controls. Readings APP-R1 to APP-R30. In the kernel gate, `make test` and CI. **Since 2026-11-16** the server refuses a write before its body is read unless its Origin, Sec-Fetch-Site, token and Content-Type admit it, discards a refused write's body unparsed so that its refusal reaches the page, binds for exclusive use where the platform offers it, reports a bind the platform refuses as BIND_REFUSED_PORT, and every text field of both front ends carries the five attributes (amendment 9.27). **Since 2026-11-18** the egress guard compares what can carry a case value and not, outside a refusal's detail and the deep dive's body, the server's own words; the cookie is read pair by pair; a sixth attribute, writingsuggestions, is set; a port out of range and a uuid with a newline are refused (amendment 9.28). **Since 2026-11-24** a read or write a page on another site sent is refused before any store is opened, each workspace key takes one shape, act keys wait a second after the window gains focus, and of a route's own headers only three leave the server (amendment 9.32). |
 | `app/showcase/`, `app/http/overlay.py` | **New on 2026-11-14.** A second static front end (19 files, GET only, no browser storage) served with `--ui showcase`; the classic one stays the default. `--overlay` serves a display file whose reader admits fictional stand-ins only and refuses a file inside the store or any git working tree, and a case pack in it answers the page's requests in the page. 7 checks and 29 controls in `app/tests/test_showcase.py`, two of the checks run under node. Amendment 9.24, which he ruled stands; the idiom's direction is his separate decision. |
 | `app/model/collection.py`, `app/static/views/collection.js` | **New on 2026-11-14 (slice 4).** GET `/api/cases/{case}/collection` and key 5 in the classic front end: a board for one case with a row per connector manifest, each UNVERIFIED on the server's flag because LOCAL executes no connector (EG-1), the case's CONNECTOR_HEALTH events as dated records, and a record for a connector the checkout does not carry listed apart. `halt_line` in `app/model/reads.py` names the failed shred's case, time and check and says this build reads no clearing. 20 checks and 55 controls in `app/tests/test_collection.py`. Readings APP-R35 to APP-R38; amendments 9.25 and 9.26. The showcase does not read the route. |
 | `tools/generate_pse.py`, `tools/build_corpus.py`, `tools/validate.py`, `tools/validate_layer_model.py`, `tools/validate_doctrine.py`, `tools/validate_hygiene.py`, `tools/validate_ontology.py`, `tools/validate_cast.py`, `tools/since_last_record.py`, `gate_log.py` | Committed earlier, unchanged in `8583132`. |
@@ -195,7 +194,7 @@ line 105); the five production docstrings cite the design amendments.
 **The 29 decisions in the register** of Step 8, the readings of
 Steps 9, 10 and 12 and the application (DR, MF, now to MF-R22, PIN-R9, SG, VA,
 DA, SH, CC, APP, now to APP-R38, and RS-R1 to RS-R8), and the design
-amendments 9.1 to 9.28. Each is recorded where its artifact is and in the
+amendments 9.1 to 9.32. Each is recorded where its artifact is and in the
 record folder. Four of MF's, put to him by name, he kept on 2026-11-11.
 
 **Patch 4b.** Four Class F items: EG-7, CR-3's environment-variable item, CR-6's
@@ -280,8 +279,9 @@ dollars non-recurring and 205 a month.
   EG-2 and RT-4 as stamped through whole-artifact rows, so only ISOLATED and an
   Encryptor stand between a caller and a blob write on the Postgres engine
   (APP-R13).
-- **No browser or CI has run the HTTP boundary** (9.27, 9.28); its discard
-  misses an unfinished request head; P6's A2, A5, A7, A8 and A9 are open.
+- **No browser has run the HTTP boundary** (9.27, 9.28, 9.32); CI ran 9.28 on
+  `4740ec8`; its discard misses an unfinished request head; P6's A2 and A9
+  are open, and 9.32's Not built list names the rest.
 - **The store writes only into a held case** since amendment 9.21: every
   entry point that writes refuses a case the registry does not hold open
   (CASE_CLOSED_TO_WRITES) and a second spelling of an open case's id
@@ -316,7 +316,7 @@ were fixed before the commit or are recorded as open. A Sonnet second model
 read the showcase on 2026-11-13, a Fable 5.2 one its overlay work on 11-14,
 and an Opus 5.5 one slice 4's first build that day; what each found is fixed.
 Opus 5.5 models read the RT-11 paper and change on 11-14 and its rework on 11-16;
-Opus models read the HTTP boundary's build, Fable 5.2 its rework twice and 9.28.
+Opus models read the HTTP boundary's build, Fable 5.2 its rework twice, 9.28 and 9.32.
 
 ## 6. Session context that lives outside this repository
 

@@ -127,6 +127,25 @@ def check_model_refusals_reach_the_interface(ctx):
     assert files_digest(c.root) == before, "a refused act wrote to the store"
 
 
+def check_prose_in_a_closed_field_lands_nothing(ctx):
+    """The route admits 1 to 2000 characters in in_course_of, entity_type, anchor_selector_type and band, which
+    TEXT_FIELDS lists as prose, and the model closes each to its tokens: mint() runs the model's validator before
+    anything lands, so a VERIFY whose in_course_of is prose answers ACT_REFUSED_BY_MODEL and writes nothing (the P6
+    read's A6, refuted as stated by plainsight-9 on 2026-11-18, pinned here; amendment 9.32). The route still
+    states the four fields wider than the model; closing them at the route is not built."""
+    c = _client(ctx)
+    before = files_digest(c.root)
+    r = c.send("POST", ACTS, {"act": "VERIFY", "target": UNVERIFIED_CLAIM, "in_course_of": "checked it against the archive"})
+    out = r.json()
+    assert (r.status, out.get("refused")) == (422, "ACT_REFUSED_BY_MODEL"), f"a prose in_course_of answered {r.status} {out}"
+    assert "ENUM_VALUE_INVALID" in out.get("detail", ""), f"a prose in_course_of was refused for another reason: {out}"
+    assert files_digest(c.root) == before, "a VERIFY whose in_course_of is prose wrote to the store"
+
+
+def test_prose_in_a_closed_field_lands_nothing(ctx):
+    check_prose_in_a_closed_field_lands_nothing(ctx)
+
+
 def break_validator_removed(ctx):
     ctx.mp.setattr(door, "validate", lambda envs, stored, pol, humans: {})
 
@@ -338,6 +357,7 @@ def test_exclude_notes_and_closed_body(ctx):
 
 CONTROLS = [
     ("the LOCAL_ACTS flag ignored", check_local_acts_refuse_until_decided, break_local_acts_flag_ignored),
+    ("the model's validator removed, a prose in_course_of", check_prose_in_a_closed_field_lands_nothing, break_validator_removed),
     ("the acts handler records nothing", check_verify_lands_and_notifies_a_second_tab, break_acts_handler_records_nothing),
     ("the validator removed", check_model_refusals_reach_the_interface, break_validator_removed),
     ("the cluster projection removed", check_cluster_minted_and_revoked, break_cluster_projection_removed),

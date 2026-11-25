@@ -25,7 +25,11 @@ SameSite=Strict, and the Host check passes it, because its browser names this
 server in Host. Its Origin names its own port, and a POST body it can send
 without a preflight is never application/json. A write that carries neither
 header, as a command-line client sends, is admitted on the cookie and the
-Content-Type.
+Content-Type. A GET under /api/ is held to the same Sec-Fetch-Site rule, checked
+before the case registry is read, so a page on another site that makes a
+request to a read route opens no store, though it could never read the answer
+(amendment 9.32). A GET of a page or a static file is not, so a link from
+another site still opens the page.
 
 The egress guard (app/http/guard.py) compares held values with what can carry a
 case value, and in most places not with this server's own words (amendment
@@ -67,9 +71,11 @@ BIND_REFUSED_PORT.
 Every response carries Cache-Control: no-store, the Content-Security-Policy
 default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action
 'none', Referrer-Policy: no-referrer, X-Content-Type-Options: nosniff,
-Cross-Origin-Resource-Policy: same-origin, and a Permissions-Policy that denies
-the camera, the microphone and geolocation. A route's own header never replaces
-one of these. There is no CDN, no web font and no build step.
+Cross-Origin-Resource-Policy: same-origin, a Permissions-Policy that denies the
+camera, the microphone and geolocation, and Cross-Origin-Opener-Policy:
+same-origin. Of a route's own headers only Content-Type, Set-Cookie and
+Location are sent (amendment 9.32), so a route never replaces one of these.
+The bind looks up no name. There is no CDN, no web font and no build step.
 
 A log line is the fixed tuple (ts, method, route template, status, ms), plus the
 exception's type name on a fault. A path, a query, a body or an exception
@@ -91,6 +97,7 @@ import json
 import re
 import secrets
 import socket
+import socketserver
 import sys
 import threading
 import time
@@ -120,7 +127,9 @@ DISCARD_SECONDS = 1.0
 #: Every response's security headers. form-action 'none' has the browser refuse a form's own submission, because
 #: every form the front ends build is sent by script; Cross-Origin-Resource-Policy has it refuse this server's
 #: responses to a page on another origin that loads them as a subresource, such as web.svg as an image; the
-#: Permissions-Policy denies features no view uses (amendment 9.27).
+#: Permissions-Policy denies features no view uses (amendment 9.27); Cross-Origin-Opener-Policy puts the page in a
+#: browsing context group of its own, so a page on another origin that opened it holds no handle on its window
+#: (the P6 read's A7, amendment 9.32).
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -128,11 +137,18 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
 }
 
-#: The Sec-Fetch-Site values a write may carry: a request from this server's own page, or one the user started
-#: in the address bar. A page on another port of this host sends same-site, and one on another host cross-site.
+#: The Sec-Fetch-Site values a write, or a read under API_PREFIX, may carry: a request from this server's own
+#: page, or one the user started in the address bar. A page on another port of this host sends same-site, and
+#: one on another host cross-site. A page route and a static file are not held to it, so a link from another
+#: site still opens the page (amendment 9.32).
 WRITE_FETCH_SITES = ("same-origin", "none")
+
+#: The path prefix of the routes whose reads answer with case material, and of the workspace route. A GET under it
+#: is held to the Sec-Fetch-Site rule (the P6 read's A5, amendment 9.32).
+API_PREFIX = "/api/"
 
 #: HTTP status per refusal code. A code not listed is a store fault, 500.
 STATUS = {
@@ -236,6 +252,11 @@ def cookie_values(header: str, name: str) -> list[str]:
 #: is compared by its name and by its value.
 SERVER_HEADER_NAMES = frozenset({"content-type", "set-cookie", "location"})
 
+#: The names of a route's own headers that leave the server, in lower case; any other is dropped before the
+#: response is written (the P6 read's A18, amendment 9.32). The same three names as SERVER_HEADER_NAMES, held apart
+#: because the two answer different questions: which names the guard leaves uncompared, and which names may leave.
+ROUTE_HEADER_NAMES = frozenset({"content-type", "set-cookie", "location"})
+
 
 def server_header_value(app, name: str, value) -> bool:
     """True when a route's header value is this server's own word, which the egress guard does not compare with
@@ -265,10 +286,12 @@ def refusal_variable_text(refusal: Refusal) -> str:
 
 
 def with_security_headers(headers: dict) -> dict:
-    """A response's headers with SECURITY_HEADERS set last. A route's header that names one of them, in any
-    letter case, is dropped, so no route can send a weaker policy beside or in place of the configured one."""
-    security = {k.lower() for k in SECURITY_HEADERS}
-    out = {k: v for k, v in headers.items() if k.lower() not in security}
+    """A response's headers: of those a route gives, only the three names ROUTE_HEADER_NAMES lists, in any letter
+    case, then SECURITY_HEADERS set last. A route's header of any other name is dropped, so no route can send a
+    weaker policy beside or in place of the configured one, nor a header such as Access-Control-Allow-Origin that
+    would let a page on another origin read an answer (the P6 read's A18, amendment 9.32). Before 9.32 only a
+    header naming a security header was dropped."""
+    out = {k: v for k, v in headers.items() if k.lower() in ROUTE_HEADER_NAMES}
     out.update(SECURITY_HEADERS)
     return out
 
@@ -358,12 +381,16 @@ class Server(ThreadingHTTPServer):
 
     def server_bind(self) -> None:
         """Set the platform's option before the stdlib binds: SO_EXCLUSIVEADDRUSE where EXCLUSIVE_USE is true, and
-        SO_REUSEADDR elsewhere. Windows refuses the two together, in either order."""
+        SO_REUSEADDR elsewhere. Windows refuses the two together, in either order. No name is looked up."""
         if EXCLUSIVE_USE:
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        super().server_bind()
+        # The stdlib's HTTPServer.server_bind sets server_name from socket.getfqdn on the bound address, a name
+        # lookup this server never reads; bind as TCPServer does and name the address itself (the P6 read's A19,
+        # amendment 9.32).
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address) -> None:
         """An exception raised outside _dispatch, while the stdlib sets up, parses or closes a connection. The
@@ -507,12 +534,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refusal("METHOD_REFUSED")
             route, params = routes.match(method, split.path)
             self._template = route.template
+            # The page rules run before the case registry is read, so a request a page on another site sent opens
+            # no store, a write's as a read's (amendment 9.32).
+            if method in ("POST", "PUT"):
+                self._check_origin()
+                self._check_fetch_site()
+            elif route.template.startswith(API_PREFIX):
+                self._check_fetch_site()
             params = routes.registered(self.app.root, params)
             query = routes.parse_query(split.query, route.query)
             body = None
             if method in ("POST", "PUT"):
-                self._check_origin()
-                self._check_fetch_site()
                 self._check_token()
                 self._check_content_type()
                 body = self._read_body()
@@ -569,8 +601,10 @@ class Handler(BaseHTTPRequestHandler):
             raise Refusal("ORIGIN_REFUSED", "header: Origin")
 
     def _check_fetch_site(self) -> None:
-        """ORIGIN_REFUSED for a write whose Sec-Fetch-Site is present and is not exactly same-origin or none. A
-        page cannot set this header; a browser that sends it names the relation of the sending page to this one."""
+        """ORIGIN_REFUSED for a write, or a read under /api/, whose Sec-Fetch-Site is present and is not exactly
+        same-origin or none. A page cannot set this header; a browser that sends it names the relation of the
+        sending page to this one. A read is checked once its route is matched and before the case registry is
+        read, so a page on another site that makes a request to a read route opens no store (the P6 read's A5)."""
         site = self._header_value("Sec-Fetch-Site")
         if site is not None and site not in WRITE_FETCH_SITES:
             raise Refusal("ORIGIN_REFUSED", "header: Sec-Fetch-Site")

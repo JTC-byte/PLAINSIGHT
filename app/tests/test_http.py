@@ -42,6 +42,7 @@ EXPECTED_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
 }
 
 BANNED = re.compile(
@@ -657,6 +658,10 @@ def break_permissions_policy_dropped(ctx):
     ctx.mp.delitem(server.SECURITY_HEADERS, "Permissions-Policy")
 
 
+def break_coop_dropped(ctx):
+    ctx.mp.delitem(server.SECURITY_HEADERS, "Cross-Origin-Opener-Policy")
+
+
 def break_form_action_dropped(ctx):
     csp = server.SECURITY_HEADERS["Content-Security-Policy"]
     assert csp.endswith("; form-action 'none'")
@@ -669,10 +674,13 @@ def test_every_response_carries_the_headers(ctx):
 
 def check_a_route_cannot_replace_a_security_header(ctx):
     """A route's header that names a security header, in any letter case, is dropped, and the configured one is
-    sent once (review finding 9 of 2026-11-14, amendment 9.27). No route sets one today, so this plants one on
-    the keymap route."""
+    sent once (review finding 9 of 2026-11-14, amendment 9.27). Of a route's own headers only Content-Type,
+    Set-Cookie and Location are sent, so a header such as Access-Control-Allow-Origin, which would let a page on
+    another origin read the answer, never leaves (the P6 read's A18, amendment 9.32). No route sets one today, so
+    this plants them on the keymap route."""
     c = Client(ctx)
-    weak = {"content-security-policy": "default-src *", "Cache-Control": "max-age=600", "X-Route-Note": "kept"}
+    weak = {"content-security-policy": "default-src *", "Cache-Control": "max-age=600", "X-Route-Note": "dropped",
+            "Access-Control-Allow-Origin": "*", "location": "/"}
     ctx.mp.setitem(routes.HANDLERS, "keymap",
                    lambda app, params, query, body: routes.Response(200, "application/json; charset=utf-8", b"{}", dict(weak)))
     r = c.get("/keymap.json")
@@ -680,11 +688,31 @@ def check_a_route_cannot_replace_a_security_header(ctx):
     for k, v in EXPECTED_HEADERS.items():
         sent = [value for name, value in r.headers if name.lower() == k.lower()]
         assert sent == [v], f"a route's own header replaced or joined the configured {k}: {sent}"
-    assert r.header("X-Route-Note") == "kept", "a route's header that names no security header was dropped"
+    for name in ("X-Route-Note", "Access-Control-Allow-Origin"):
+        assert r.header(name) is None, f"a route's header outside the three a route sends left the server: {name}"
+    assert r.header("Location") == "/", "a route's Location, one of the three a route sends, was dropped"
 
 
 def break_route_header_wins(ctx):
     ctx.mp.setattr(server, "with_security_headers", lambda headers: {**server.SECURITY_HEADERS, **headers})
+
+
+def break_route_header_of_any_name_sent(ctx):
+    """Only a route header naming a security header is dropped, as before amendment 9.32."""
+
+    def any_name(headers):
+        security = {k.lower() for k in server.SECURITY_HEADERS}
+        out = {k: v for k, v in headers.items() if k.lower() not in security}
+        out.update(server.SECURITY_HEADERS)
+        return out
+
+    ctx.mp.setattr(server, "with_security_headers", any_name)
+
+
+def break_route_header_names_read_in_one_case(ctx):
+    """The allow list compared in the letter case it is written in, so a route's Location written in lower case is
+    dropped."""
+    ctx.mp.setattr(server, "ROUTE_HEADER_NAMES", frozenset({"Content-Type", "Set-Cookie", "Location", "content-type"}))
 
 
 def test_a_route_cannot_replace_a_security_header(ctx):
@@ -936,6 +964,118 @@ def break_fetch_site_read_by_prefix(ctx):
 
 def test_a_write_a_page_on_another_site_sent_is_refused(ctx):
     check_a_write_a_page_on_another_site_sent_is_refused(ctx)
+
+
+def _api_reads() -> list[str]:
+    """One path for every GET route under /api/, its parameters filled from the corpus, the notice stream last."""
+    fill = {"{case}": CASE, "{node}": HANDLE_CLAIM, "{event}": eid_of("probe-item-1"), "{item}": eid_of("probe-item-1"),
+            "{view}": "web"}
+    out = []
+    for r in routes.ROUTES:
+        if r.method == "GET" and r.template.startswith("/api/"):
+            path = r.template
+            for k, v in fill.items():
+                path = path.replace(k, v)
+            out.append(path)
+    return sorted(out, key=lambda p: p.endswith("/notices"))
+
+
+def check_a_read_a_page_on_another_site_sent_is_refused(ctx):
+    """A read under /api/ is held to the write's Sec-Fetch-Site rule (the P6 read's A5, amendment 9.32). A page on
+    another site, or on another port of this host, can make a browser send a GET to any read route; it cannot read
+    the answer, but the server opened the store and answered. Every GET route under /api/, the notice stream and
+    the workspace among them, refuses a Sec-Fetch-Site other than exactly same-origin or none with ORIGIN_REFUSED,
+    and refuses before the case registry is read: no store is opened for it, and a case the store does not hold is
+    refused as ORIGIN_REFUSED and not as a case not held. Same-origin, none and no header are answered as before,
+    and a page route and a static file are not held to the rule, so a link from another site still opens the page."""
+    c = Client(ctx)
+    opened = []
+    registered = routes.registered
+    ctx.mp.setattr(routes, "registered", lambda root, params: (opened.append(1), registered(root, params))[1])
+    for path in _api_reads():
+        for site in ("same-site", "cross-site", "Same-Origin", "same-origin "):
+            r = c.get(path, {"Sec-Fetch-Site": site})
+            out = r.json()
+            assert (r.status, out.get("refused"), out.get("detail", "")) == (403, "ORIGIN_REFUSED", "header: Sec-Fetch-Site"), \
+                f"a read with Sec-Fetch-Site {site!r} was not refused by the page rule: GET {path} answered {r.status} {out.get('refused')}"
+    assert not opened, f"a read the page rule refuses opened the store {len(opened)} times before it was refused"
+    for method, path, body in _writes():
+        r = c.request(method, path, json.dumps(body).encode("utf-8"),
+                      {"Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain"})
+        assert (r.status, r.json().get("refused")) == (403, "ORIGIN_REFUSED"), \
+            f"a cross-site write was not refused by the page rule: {method} {path} answered {r.status}"
+    assert not opened, f"a request the page rules refuse opened the store {len(opened)} times before it was refused"
+    text = r.json().get("text", "")
+    assert "a read under /api/" in text and "a read answered nothing" in text, \
+        f"ORIGIN_REFUSED's text does not state a refused read: {text!r}"
+    other = str(uuid.uuid4())
+    r = c.get(f"/api/cases/{other}/header", {"Sec-Fetch-Site": "cross-site"})
+    assert (r.status, r.json().get("refused")) == (403, "ORIGIN_REFUSED"), \
+        f"a cross-site read of a case the store does not hold answered {r.status} {r.json().get('refused')}, so the registry was read first"
+    for path in _api_reads():
+        if path.endswith("/notices"):
+            continue
+        for headers in ({"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, None):
+            r = c.get(path, headers)
+            refused = r.json().get("refused") if (r.header("Content-Type") or "").startswith("application/json") else None
+            assert refused != "ORIGIN_REFUSED", f"a read the page rule admits was refused: GET {path} with {headers}"
+    head, _ = c.stream(f"{API}/notices", {"Sec-Fetch-Site": "same-origin"}, seconds=0.5)
+    assert b" 200 " in head.split(b"\r\n", 1)[0], "a same-origin notice stream was not opened"
+    for path in ("/", f"/c/{CASE}/collection", "/static/app.js", "/keymap.json"):
+        r = c.get(path, {"Sec-Fetch-Site": "cross-site"})
+        assert r.status == 200, f"a page or a static file was held to the read rule: GET {path} answered {r.status}"
+
+
+def break_read_page_rule_removed(ctx):
+    """The page rule runs for writes only, as before amendment 9.32."""
+    ctx.mp.setattr(server, "API_PREFIX", "\x00")
+
+
+def break_read_page_rule_for_case_reads_only(ctx):
+    """The page rule holds the case reads and not the workspace route, a narrower prefix a change could write."""
+    ctx.mp.setattr(server, "API_PREFIX", "/api/cases")
+
+
+def break_write_page_rules_after_the_registry(ctx):
+    """The write's Origin and Sec-Fetch-Site rules run after the case registry is read, as before amendment 9.32,
+    so a cross-site write opens the store before it is refused."""
+    check_origin, check_fetch_site = server.Handler._check_origin, server.Handler._check_fetch_site
+
+    def registry_first(check):
+        def run(self):
+            if self.command in ("POST", "PUT"):
+                routes.registered(self.app.root, {"case": CASE})
+            check(self)
+        return run
+
+    ctx.mp.setattr(server.Handler, "_check_origin", registry_first(check_origin))
+    ctx.mp.setattr(server.Handler, "_check_fetch_site", registry_first(check_fetch_site))
+
+
+def break_origin_refusal_names_a_write_only(ctx):
+    """ORIGIN_REFUSED's text as amendment 9.27 wrote it, which names a write only."""
+    from app import refusals
+
+    old = refusals.REFUSALS["ORIGIN_REFUSED"]
+    ctx.mp.setitem(refusals.REFUSALS, "ORIGIN_REFUSED", type(old)(**{**old.__dict__, "what": (
+        "a write whose Origin header is not this server's own origin, or whose Sec-Fetch-Site header is neither "
+        "same-origin nor none, refused before its body was read, so the body was discarded unparsed and nothing "
+        "was written")}))
+
+
+def break_read_page_rule_reads_the_registry_first(ctx):
+    """The page rule refuses only after the case registry has been read, so a refused read still opens the store."""
+    check = server.Handler._check_fetch_site
+
+    def registry_first(self):
+        routes.registered(self.app.root, {"case": CASE})
+        check(self)
+
+    ctx.mp.setattr(server.Handler, "_check_fetch_site", registry_first)
+
+
+def test_a_read_a_page_on_another_site_sent_is_refused(ctx):
+    check_a_read_a_page_on_another_site_sent_is_refused(ctx)
 
 
 def check_a_write_that_is_not_json_is_refused_unread(ctx):
@@ -2287,16 +2427,177 @@ def check_kv_refuses_free_text(ctx):
 
 
 def break_kv_value_check_removed(ctx):
-    ctx.mp.setattr(kv, "legal_value", lambda value: True)
+    ctx.mp.setattr(kv, "legal_value", lambda key, value: True)
 
 
 def break_kv_list_branch_open(ctx):
     real = kv.legal_value
-    ctx.mp.setattr(kv, "legal_value", lambda value: True if isinstance(value, list) else real(value))
+    ctx.mp.setattr(kv, "legal_value", lambda key, value: True if isinstance(value, list) else real(key, value))
 
 
 def test_kv_refuses_free_text(ctx):
     check_kv_refuses_free_text(ctx)
+
+
+def check_each_workspace_key_takes_one_shape(ctx):
+    """Each workspace key takes one shape (the P6 read's A8, amendment 9.32): hops 1 to 3, scroll a number from 0
+    to kv.SCROLL_MAX, sort a column and an order, columns distinct columns, collapsed distinct sectors or uuids,
+    drawer open or closed, focus a uuid. Before 9.32 every key took any finite number, boolean, token or uuid, or a
+    flat list of them, so hops stored 7, scroll an integer of 401 digits, and columns a list of numbers. A refused
+    value writes nothing, and every shape the classic front end writes is still admitted."""
+    c = Client(ctx)
+    c.login()
+    refused = [
+        {"hops": 7}, {"hops": 0}, {"hops": True}, {"hops": 2.0}, {"hops": "2"},
+        {"scroll": int("9" * 401)}, {"scroll": -1}, {"scroll": True}, {"scroll": kv.SCROLL_MAX + 1},
+        {"columns": [1, 2, 3]}, {"columns": ["ts", "ts"]}, {"columns": ["web"]}, {"columns": "ts"},
+        {"sort": ["ts"]}, {"sort": ["desc", "ts"]}, {"sort": ["ts", "desc", "asc"]}, {"sort": "ts"},
+        {"collapsed": [1]}, {"collapsed": ["emails", "emails"]}, {"collapsed": [FOCUS, FOCUS.upper()]}, {"collapsed": "emails"},
+        {"drawer": "web"}, {"drawer": True}, {"focus": 1}, {"focus": [FOCUS]},
+    ]
+    for body in refused:
+        r = c.send("PUT", f"/api/kv/{CASE}/web", body)
+        assert (r.status, r.json().get("refused")) == (400, "KV_VALUE_REFUSED"), \
+            f"a workspace value outside its key's shape was admitted: {sorted(body)} answered {r.status}"
+    assert c.get(f"/api/kv/{CASE}/web").json()["values"] == {}, "a refused workspace value reached workspace_kv"
+    out = c.send("PUT", f"/api/kv/{CASE}/web", {"hops": 7}).json()
+    said = " ".join([out.get("text", ""), out.get("rule", ""), *out.get("moves", [])])
+    assert "one shape its key takes" in out.get("text", "") and "9.32" in out.get("rule", ""), \
+        f"KV_VALUE_REFUSED does not state the one-shape rule: {out.get('text')!r}"
+    assert "closed token such as a view" not in said, "KV_VALUE_REFUSED offers a move the shapes refuse"
+    admitted = {"focus": FOCUS, "hops": 3, "drawer": "closed", "scroll": 120.5, "sort": ["ts", "desc"],
+                "columns": ["ts", "kind"], "collapsed": ["emails", FOCUS]}
+    r = c.send("PUT", f"/api/kv/{CASE}/web", admitted)
+    assert r.status == 200, f"a value of each key's shape was refused: {r.status} {r.json().get('refused')}"
+    assert c.get(f"/api/kv/{CASE}/web").json()["values"] == admitted
+
+
+def break_any_shape_for_any_key(ctx):
+    """Every key takes any finite number, boolean, token or uuid, or a flat list of them, as before 9.32."""
+
+    def any_shape(key, value):
+        if key not in kv.KEYS:
+            return False
+        if isinstance(value, bool):
+            return True
+        if isinstance(value, (int, float)):
+            return value == value and value not in (float("inf"), float("-inf"))
+        if isinstance(value, str):
+            return value in kv.TOKENS or bool(kv.db.UUID_RE.match(value))
+        if isinstance(value, list):
+            return all(not isinstance(v, list) and any_shape(key, v) for v in value)
+        return False
+
+    ctx.mp.setattr(kv, "legal_value", any_shape)
+
+
+def break_kv_refusal_states_the_old_rule(ctx):
+    """KV_VALUE_REFUSED's text, rule and moves as before amendment 9.32."""
+    from app import refusals
+
+    old = refusals.REFUSALS["KV_VALUE_REFUSED"]
+    ctx.mp.setitem(refusals.REFUSALS, "KV_VALUE_REFUSED", type(old)(**{
+        **old.__dict__, "what": "a workspace_kv value that is not a number, a boolean, a closed token or a uuid",
+        "rule": "doctrine/EGRESS.md EG-3: no case material reaches per-viewer state",
+        "moves": ("store the node or event uuid instead of any text", "store a closed token such as a view or sector name")}))
+
+
+def break_hops_without_its_range(ctx):
+    """hops takes any integer, the narrowest drift a change could make."""
+    ctx.mp.setattr(kv, "SHAPES", dict(kv.SHAPES, hops=lambda v: isinstance(v, int) and not isinstance(v, bool)))
+
+
+def break_scroll_without_its_bound(ctx):
+    """scroll takes any number from 0 up, so an integer of 401 digits is stored."""
+    ctx.mp.setattr(kv, "SCROLL_MAX", float("inf"))
+
+
+def test_each_workspace_key_takes_one_shape(ctx):
+    check_each_workspace_key_takes_one_shape(ctx)
+
+
+def check_a_refused_acts_key_is_not_named(ctx):
+    """A refused act's detail names the keys the act takes and never a key the request sent (the P6 read's A14,
+    amendment 9.32): refusal_body's docstring says a refusal carries nothing from the request, and check_keys named
+    the unexpected keys."""
+    c = _write_client(ctx)
+    sent_key = "zz_" + uuid.uuid4().hex
+    r = c.send("POST", f"{API}/acts", {"act": "NOTE", "target": HANDLE_CLAIM, "text": "a note", sent_key: 1})
+    out = r.json()
+    assert (r.status, out.get("refused")) == (400, "BODY_REFUSED"), f"an act with an unknown key answered {r.status}"
+    assert sent_key not in r.body.decode("utf-8"), "a refused act's detail named a key the request sent"
+    assert out.get("detail") == "route: acts, NOTE takes no other key", \
+        f"a refused act's detail names a key: {out.get('detail')!r}"
+
+
+def break_refused_act_names_the_sent_key(ctx):
+    real = acts.check_keys
+
+    def naming(body, act):
+        extra = set(body) - ({"act", "target"} | set(acts.ACTS[act]["required"]) | set(acts.ACTS[act]["optional"]))
+        if extra:
+            raise server.Refusal("BODY_REFUSED", f"route: acts, {act} does not take {', '.join(sorted(extra))}")
+        return real(body, act)
+
+    ctx.mp.setattr(acts, "check_keys", naming)
+
+
+def test_a_refused_acts_key_is_not_named(ctx):
+    check_a_refused_acts_key_is_not_named(ctx)
+
+
+def check_the_bind_looks_up_no_name(ctx):
+    """The server binds without a name lookup (the P6 read's A19, amendment 9.32). The stdlib's
+    HTTPServer.server_bind calls socket.getfqdn on the bound address to set server_name, which this server never
+    reads; on a workstation whose resolver asks the network for 127.0.0.1's name, that is a query at every launch.
+    The server names its bound address instead."""
+    looked = []
+    ctx.mp.setattr(socket, "getfqdn", lambda *a: (looked.append(a), "looked-up.example")[1])
+    c = Client(ctx)
+    assert not looked, f"the bind looked up a name {len(looked)} times"
+    assert c.server.server_name == "127.0.0.1" and c.server.server_port == c.port
+    assert c.get("/keymap.json").status == 200
+
+
+def break_bind_through_httpserver(ctx):
+    """The bind made through the stdlib's HTTPServer.server_bind, with the platform's options kept."""
+    import http.server
+
+    def through_httpserver(self):
+        if server.EXCLUSIVE_USE:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        http.server.HTTPServer.server_bind(self)
+
+    ctx.mp.setattr(server.Server, "server_bind", through_httpserver)
+
+
+def test_the_bind_looks_up_no_name(ctx):
+    check_the_bind_looks_up_no_name(ctx)
+
+
+def check_a_notice_uuid_and_a_newline_is_no_uuid(ctx):
+    """The notice schema's uuid is at most 36 characters, so a uuid followed by a newline is no uuid there either
+    (9.28 left it open; amendment 9.32). jsonschema reads a pattern with Python's re.search, where $ also matches
+    before a final newline; a length bound reads the same in every JSON Schema implementation, where \\Z would
+    not."""
+    good = {"seq": 1, "kind": "claims", "case_id": CASE, "ids": [FOCUS]}
+    assert notices.valid(good), "a well-formed notice is refused"
+    assert not notices.valid(dict(good, case_id=CASE + "\n")), "a notice's case id and a newline validated"
+    assert not notices.valid(dict(good, ids=[FOCUS + "\n"])), "a notice id and a newline validated"
+
+
+def break_notice_uuid_without_its_length(ctx):
+    from jsonschema import Draft202012Validator
+
+    schema = json.loads(json.dumps(notices.SCHEMA))
+    schema["$defs"]["uuid"].pop("maxLength")
+    ctx.mp.setattr(notices, "VALIDATOR", Draft202012Validator(schema))
+
+
+def test_a_notice_uuid_and_a_newline_is_no_uuid(ctx):
+    check_a_notice_uuid_and_a_newline_is_no_uuid(ctx)
 
 
 def check_a_uuid_and_a_newline_is_no_uuid(ctx):
@@ -2787,7 +3088,7 @@ def check_response_guard_replaces(ctx):
     value = named(corpus_events(), "extract-claim-handle")["payload"]["value"]
 
     def leaky_header(app, params, query, body):
-        return routes.Response(200, "application/json; charset=utf-8", b"{}", {"X-Note": value})
+        return routes.Response(200, "application/json; charset=utf-8", b"{}", {"Set-Cookie": f"note={value}"})
 
     def leaky_location(app, params, query, body):
         return routes.Response(302, "text/plain; charset=utf-8", b"", {"Location": f"/c/{CASE}/web?{value}"})
@@ -2803,7 +3104,7 @@ def check_response_guard_replaces(ctx):
     ctx.mp.setitem(routes.HANDLERS, "keymap", leaky_title)
     ctx.mp.setitem(routes.HANDLERS, "cases", leaky_error)
     r = c.get(f"{API}/header")
-    assert r.status == 200 and r.header("X-Note") is None, "a header carrying a held value was sent"
+    assert r.status == 200 and r.header("Set-Cookie") is None, "a header carrying a held value was sent"
     r = c.get(f"{API}/coverage")
     assert r.status == 500 and r.json()["refused"] == "EGRESS_GUARD_REPLACED" and r.header("Location") is None
     r = c.get("/keymap.json")
@@ -3260,6 +3561,7 @@ CONTROLS = [
     # amendment 9.27: the read-only review of the HTTP boundary of 2026-11-14
     ("Cross-Origin-Resource-Policy dropped", check_every_response_carries_the_headers, break_corp_dropped),
     ("Permissions-Policy dropped", check_every_response_carries_the_headers, break_permissions_policy_dropped),
+    ("Cross-Origin-Opener-Policy dropped", check_every_response_carries_the_headers, break_coop_dropped),
     ("form-action dropped from the CSP", check_every_response_carries_the_headers, break_form_action_dropped),
     ("a route's header replaces a security header", check_a_route_cannot_replace_a_security_header, break_route_header_wins),
     ("the Origin check removed", check_a_write_from_another_origin_is_refused, break_origin_check_removed),
@@ -3335,4 +3637,22 @@ CONTROLS = [
     ("the cookie read as one jar", check_a_cookie_another_app_set_stops_no_write, break_cookie_read_as_one_jar),
     ("a port outside the range left to main", check_a_port_outside_the_range_is_refused, break_port_range_left_to_main),
     ("the uuid pattern ends in a dollar sign", check_a_uuid_and_a_newline_is_no_uuid, break_uuid_pattern_ends_in_dollar),
+    # the P6 read's A5, built on 2026-11-24 (amendment 9.32)
+    ("the page rule held to writes only", check_a_read_a_page_on_another_site_sent_is_refused, break_read_page_rule_removed),
+    ("the page rule held to the case reads only", check_a_read_a_page_on_another_site_sent_is_refused, break_read_page_rule_for_case_reads_only),
+    ("the page rule reads the case registry first", check_a_read_a_page_on_another_site_sent_is_refused, break_read_page_rule_reads_the_registry_first),
+    ("the Sec-Fetch-Site check reads a prefix, on a read", check_a_read_a_page_on_another_site_sent_is_refused, break_fetch_site_read_by_prefix),
+    ("the write's page rules run after the registry", check_a_read_a_page_on_another_site_sent_is_refused, break_write_page_rules_after_the_registry),
+    ("ORIGIN_REFUSED's text names a write only", check_a_read_a_page_on_another_site_sent_is_refused, break_origin_refusal_names_a_write_only),
+    # the P6 read's A8, built on 2026-11-24 (amendment 9.32)
+    ("any shape admitted for any workspace key", check_each_workspace_key_takes_one_shape, break_any_shape_for_any_key),
+    ("hops without its range", check_each_workspace_key_takes_one_shape, break_hops_without_its_range),
+    ("scroll without its bound", check_each_workspace_key_takes_one_shape, break_scroll_without_its_bound),
+    ("KV_VALUE_REFUSED states the old rule", check_each_workspace_key_takes_one_shape, break_kv_refusal_states_the_old_rule),
+    # the P6 read's A18, A14 and A19, and the notice schema's uuid, built on 2026-11-24 (amendment 9.32)
+    ("a route header of any name sent", check_a_route_cannot_replace_a_security_header, break_route_header_of_any_name_sent),
+    ("the route header names read in one letter case", check_a_route_cannot_replace_a_security_header, break_route_header_names_read_in_one_case),
+    ("a refused act names the key the request sent", check_a_refused_acts_key_is_not_named, break_refused_act_names_the_sent_key),
+    ("the bind made through HTTPServer.server_bind", check_the_bind_looks_up_no_name, break_bind_through_httpserver),
+    ("the notice uuid without its length", check_a_notice_uuid_and_a_newline_is_no_uuid, break_notice_uuid_without_its_length),
 ]

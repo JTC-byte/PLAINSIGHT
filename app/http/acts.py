@@ -190,7 +190,11 @@ def check_keys(body, act: str) -> dict:
     required = {"act"} | set(spec["required"]) | (set() if spec.get("no_target") else {"target"})
     keys = set(body)
     if keys - allowed:
-        raise Refusal("BODY_REFUSED", f"route: acts, {act} does not take {', '.join(sorted(keys - allowed))}")
+        # The detail names no key, neither one the request sent, since refusal_body carries nothing from the
+        # request, nor one the act takes, since the guard compares a detail and a held value that is a key's
+        # name would replace the refusal (the P6 read's A14, amendment 9.32). The keymap's form for the act
+        # sends its keys.
+        raise Refusal("BODY_REFUSED", f"route: acts, {act} takes no other key")
     if required - keys:
         raise Refusal("BODY_REFUSED", f"route: acts, {act} needs {', '.join(sorted(required - keys))}")
     return spec

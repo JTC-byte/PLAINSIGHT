@@ -177,7 +177,15 @@ twin, and p the Pivot Bar. Slice 3 builds the act keys, Enter, e, i, n, ?, m, x
 and Backspace, which the Acts section below describes. Slice 4 builds 5
 COLLECTION, which its own section below describes. When a button has
 keyboard focus, Tab and Shift+Tab move focus and Enter presses the button;
-elsewhere they run their keymap bindings.
+elsewhere they run their keymap bindings. An act key, Enter, e, i, n, ?, x or
+m, does nothing for one second after the window gains focus, after the page
+loads, or after the back-forward cache restores it, unless a pointer has been
+pressed in the window since: the line under the view says HELD and that nothing
+was recorded. A page on another site that opens this one in a new window and
+asks for a keystroke therefore lands no act with a key typed in that first
+second, and Cross-Origin-Opener-Policy leaves that page no handle on the window
+(`app/static/focusgate.js`, amendment 9.32). The one second, and sending the
+opener policy, are readings that await the maintainer's confirmation.
 
 ## Routes
 
@@ -198,7 +206,7 @@ QUERY_KEY_REFUSED.
 - POST `/api/cases/<case>/deep-dives`: refused with its consequence, writes nothing.
 - POST `/api/cases/<case>/acts`: one analyst act from a closed body, minted by
   the server and sent through the door (the Acts section below).
-- GET and PUT `/api/kv/<case>/<view>`: workspace state, closed keys, opaque values.
+- GET and PUT `/api/kv/<case>/<view>`: workspace state, closed keys, one shape per key (amendment 9.32).
 
 A route reads the case its URL names under the registry's spelling of its id
 (amendment 9.26). A URL's case id is read in lower case, and a case registered
@@ -251,6 +259,29 @@ that `sendJSON` names no mode, names its headers and credentials once each and
 spreads or assigns no other object into its options, and refuses a request that
 could write anywhere else under `app/static`.
 
+A read under `/api/` is held to the same Sec-Fetch-Site rule (amendment 9.32).
+A page on another site, or on another port of this host, can make a browser
+send a GET to any read route; it cannot read the answer, but the server opened
+the store and answered. A GET under `/api/` whose Sec-Fetch-Site is present and
+is neither same-origin nor none is refused with ORIGIN_REFUSED once its route
+is matched and before the case registry is read, so no store is opened for it;
+a write's Origin and Sec-Fetch-Site rules now run at the same point. A GET of a
+page or a static file is not held to the rule, so a link from another site
+still opens the page, and a page route that names a case reads the registry
+for it. Reads still need no cookie: whether a local
+client may read every case on a deployment that holds case material is the
+maintainer's open question (the P6 read's A2).
+
+Each workspace key takes one shape (amendment 9.32): focus a uuid, hops 1 to
+3, drawer open or closed, scroll a number from 0 to 2^53 - 1, the largest
+integer up to which a browser's number holds every integer exactly, sort a two-item list of a column and
+an order, columns a list of distinct columns, and collapsed a list of distinct
+sectors or uuids, where the columns are ts, selector_type, kind and node_id and
+the orders asc and desc. Any other value is refused with KV_VALUE_REFUSED and
+writes nothing. The shapes of scroll, sort, columns and collapsed, which no
+front end writes yet, are readings that await the maintainer's confirmation. An
+act refused for a key it does not take names no key in its detail.
+
 A refused write is answered before any byte of its body is read. The server
 then stops sending, reads and discards what the client sends of the body,
 never parsing it, up to the declared Content-Length capped at 8 KiB and for at
@@ -289,8 +320,13 @@ holder's own listen is then refused.
 Every response carries Cache-Control: no-store, the Content-Security-Policy
 default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action
 'none', Referrer-Policy: no-referrer, X-Content-Type-Options: nosniff,
-Cross-Origin-Resource-Policy: same-origin and Permissions-Policy: camera=(),
-microphone=(), geolocation=(). A route's own header never replaces one of them.
+Cross-Origin-Resource-Policy: same-origin, Permissions-Policy: camera=(),
+microphone=(), geolocation=() and Cross-Origin-Opener-Policy: same-origin. Of a
+route's own headers only Content-Type, Set-Cookie and Location are sent, so a
+route never replaces one of them and never sends a header such as
+Access-Control-Allow-Origin (amendment 9.32). The server binds without a name
+lookup: the standard library's HTTP server looks up the bound address's name
+at every launch, and this one names the address itself.
 An exception raised outside the dispatcher is logged by its type name and
 prints no traceback.
 
@@ -314,8 +350,8 @@ REQUEST_VALUE_REFUSED. Two places still compare a server word whole: a
 refusal's detail, which can name a header, a query key or a workspace key, and
 the deep dive's own refused body, so a held value that is such a word still
 replaces that refusal with EGRESS_GUARD_REPLACED. A uuid followed by a newline
-is refused as a workspace value and as a query value; the notice schema's own
-pattern still admits one, and no notice is built from such an id.
+is refused as a workspace value, as a query value and in a notice, whose
+schema bounds a uuid at 36 characters (amendment 9.32).
 
 Every input and textarea either front end builds, the act forms, the Merge
 Sheet's notes and the showcase's search box among them, carries
