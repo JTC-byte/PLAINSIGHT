@@ -162,6 +162,28 @@ def handoff_tense_findings(text: str, rel: str = HANDOFF_REL) -> list[Finding]:
     return out
 
 
+def em_dash_findings(line: str, where: str) -> list[Finding]:
+    """Refuse an em dash in one line of governed prose.
+
+    The check cannot tell an em dash used as a connector from any other use,
+    so it refuses every one and its text says so, rather than stating a
+    judgment it never makes (the audit of 2026-11-24, R3-24). Kept as its own
+    function so ``--self-test`` can plant one and assert the refusal's words.
+    """
+    if EM_DASH not in line:
+        return []
+    return [
+        Finding(
+            "HYGIENE_EM_DASH_CONNECTOR",
+            where,
+            "an em dash appears in governed prose. CLAUDE.md section 4 avoids the em "
+            "dash as a connector, and this check refuses every em dash outside the "
+            "voice-exempt files, because it cannot tell a connector from another use",
+            "use a comma, a colon, a semicolon, or a second sentence",
+        )
+    ]
+
+
 def check() -> list[Finding]:
     findings: list[Finding] = []
     files = governed_prose()
@@ -191,15 +213,7 @@ def check() -> list[Finding]:
             continue
 
         for n, line in enumerate(lines, 1):
-            if EM_DASH in line:
-                findings.append(
-                    Finding(
-                        "HYGIENE_EM_DASH_CONNECTOR",
-                        f"{rel}:{n}",
-                        "an em dash is used as a connector",
-                        "use a comma, a colon, a semicolon, or a second sentence",
-                    )
-                )
+            findings.extend(em_dash_findings(line, f"{rel}:{n}"))
             if CADENCE_RE.match(line):
                 findings.append(
                     Finding(
@@ -369,6 +383,15 @@ def self_test() -> int:
         print(f"  REFUSED  a clean sample, {len(got)} finding(s); the check is wider than its rule")
     else:
         print("  ok       clean sample passes, including the sentence this check does not reach")
+    # The em-dash refusal names its rule and claims no judgment it does not make.
+    dash = "one clause " + EM_DASH + " and a second"
+    got = em_dash_findings(dash, "<planted>:1")
+    said = got[0].render() if len(got) == 1 and got[0].code == "HYGIENE_EM_DASH_CONNECTOR" else ""
+    if "CLAUDE.md section 4" in said and "appears in governed prose" in said and not em_dash_findings("one clause, and a second", "<clean>:1"):
+        print("  refused  a planted em dash, with its rule named")
+    else:
+        failures += 1
+        print("  PASSED   a planted em dash, or its refusal does not name CLAUDE.md section 4 and say what it saw")
     if failures:
         print(
             f"validate_hygiene --self-test: {failures} case(s) were not refused as claimed. A gate "
@@ -378,7 +401,7 @@ def self_test() -> int:
         return 1
     print(
         f"validate_hygiene --self-test ok: {len(planted)} deliberate breaks, {len(planted)} refused, "
-        "and one clean sample passed"
+        "and one clean sample passed; one planted em dash refused with its rule named"
     )
     return 0
 

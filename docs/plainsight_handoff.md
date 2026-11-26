@@ -12,9 +12,9 @@ which is the failure mode this cap prevents.
 `8583132`: Step 9, Step 12's manifest schema and harness, Step 10 drafted, the
 first connector on cassettes, and the application's first slice. Section 1
 states which done-whens hold and which are unmet by design.
-**Date:** 2026-11-24. This file's commit builds the rest of the P6 read (9.32).
-Before it, `main` == `origin/main` == `github-usage-2026-11-11` == `4740ec8`,
-pushed on 2026-11-18 with CI run 44430764430 green on every step.
+**Date:** 2026-11-25. This file's commit builds the audit's fixes (9.33) on
+`main` at `863791c` (9.32, local); `origin/main` is `4740ec8`, pushed on
+2026-11-18 with CI run 44430764430 green on every step.
 **Doctrine:** 58 criteria across four rank-1 files plus advisory HYGIENE.md,
 every conclusion stamped, every basis unstamped. Since `4e6abda` two doctrine
 passages changed: SS-14 item 3's enforcement state on 2026-11-11, and RT-11's
@@ -27,44 +27,42 @@ applies.
 
 **Resume here.** Measure the refs and the tree first, then run
 `tools/since_last_record.py` from the last record's stamp over the session's
-own transcript and read his lines first. Since about 14:22 on 2026-11-18 a
-local commit or merge that tests green with controls, with good records, and
-holds against doctrine is made under his delegation, confirmed in the PLAINSIGHT
-chat; a push, Class F decision, deploy, tag, mint or secret takes his word there.
-This commit is made on the local branch `p6-rest-2026-11-24`, from `4740ec8`,
-in a worktree, under his delegation of 2026-11-24 pasted in the PLAINSIGHT chat
-("Merge and commit locally when green and your doctrine allows"), and is not
-pushed; a push needs its written case, and `.githooks/pre-push` refuses one
-that names none (`AGENTS.md` section 5). The records are under `Z-ISR/_session-artifacts/` (section 6):
-this commit's in `2026-11-24-plainsight-lane/`, the four before it in
-`2026-11-18-plainsight-lane/`, and his 28-item queue, none
-answered, in `2026-09-30-plainsight-overnight/MAINTAINER_QUEUE.md`.
+own transcript and read his lines first. This commit is made on the local
+branch `audit-fix-2026-11-25`, from `863791c`, in a worktree, under his
+delegation of 2026-11-25 ("Merge and commit locally when green and your
+doctrine allows."), and is not pushed; pushes wait for the reset of
+2026-12-01, and `.githooks/pre-push` refuses one that names no written case
+(`AGENTS.md` section 5). A push, Class F decision, deploy, tag, mint or secret
+takes his word. The records are under `Z-ISR/_session-artifacts/`
+(section 6): this commit's and 9.32's in `2026-11-24-plainsight-lane/`, and
+his 28-item queue, none answered, in
+`2026-09-30-plainsight-overnight/MAINTAINER_QUEUE.md`.
 
 ---
 
 ## 0. The five questions, for the commit that carries this file
 
-**What changed and why.** Amendment 9.28 left P6's A5, A8, A7, A14, A18, A19
-and the notice uuid as the lane's next change. A read or write a page on
-another site sent is refused before any store is opened, each workspace key
-takes one shape, act keys wait a second after focus, only three route headers
-leave the server, and four edges close (9.32).
+**What changed and why.** The audit of 2026-11-24's group (a): a target the
+standard library cannot split is refused as no route, 404, not answered 500
+as a fault (9.33); five validator refusals name what was refused, the rule
+and the legal moves; a stale docstring and three dead names go; eleven
+documentation items are corrected.
 
-**Which surfaces moved.** `app/http/` (server, routes, acts, the notice
-schema), `app/refusals.py`, `app/store/kv.py`, `app/static/app.js` and the new
-`focusgate.js`, four test modules, `app/README.md`, 9.32, the gate note and
-the records.
+**Which surfaces moved.** `app/http/`, `app/model/reads.py`, two showcase
+modules, `app/tests/test_http.py`, five tools, a schema comment, three
+READMEs, `CONFORMANCE.md`, 9.33 and the records.
 
-**What validation ran and what passed.** 471 paired controls; a Fable 5.2
-read, both must-fixes, nine should-fixes and eight nits taken; the kernel gate
-under the heavy-run lock and the hook.
+**What validation ran and what passed.** 472 paired controls; the
+layer-model self-test at 66 cases; a Fable 5.2 read, four should-fixes and
+three nits taken; the kernel gate under the heavy-run lock and the hook.
 
 **Whether a release baseline changed.** No tag exists; this commit is local.
 
-**What remains open or deferred.** The maintainer's: the class of the guard's
-change, A2 and A9 (9.28); whether 9.32 stands with its two readings and four shapes; DISCARD_SECONDS and the five items 9.27 leaves unbuilt; APP-R35 to APP-R38; the Tools tab; LOCAL_ACTS
-form A; one push under a written case; act 4 of the demo; the GitHub Support
-request; the bundle; the rotation. Sections 3 and 4 hold the rest.
+**What remains open or deferred.** The maintainer's: A2 and A9 (9.28);
+DISCARD_SECONDS and the five items 9.27 leaves unbuilt; APP-R35 to APP-R38;
+the Tools tab; LOCAL_ACTS form A; the audit's group (b); one push after
+2026-12-01; act 4 of the demo; the GitHub Support request; the bundle; the
+rotation. Sections 3 and 4 hold the rest.
 
 ---
 
@@ -115,10 +113,10 @@ cancel window, the INSPECTOR's adjudications, and `runner/watchdog.py`; on
 LOCAL an act lands nowhere until he sets `LOCAL_ACTS` in `app/config.py`
 (reading APP-R31). **The showcase (2026-11-14)** is a second, read-only
 front end served with `--ui showcase`; **slice 4** of that day adds the
-COLLECTION board on key 5 (section 2). 702 tests with 471 paired
-negative controls since amendment 9.32, in the kernel gate, `make test` and
+COLLECTION board on key 5 (section 2). 704 tests with 472 paired
+negative controls since amendment 9.33, in the kernel gate, `make test` and
 CI and not in the hook or preflight (APP-R30). Its design departures from
-`docs/PLAINSIGHT-design.md` are amendments 9.1 to 9.32 at the end of that file,
+`docs/PLAINSIGHT-design.md` are amendments 9.1 to 9.33 at the end of that file,
 each dated, each his to decide.
 
 The operator's goal, stated 2026-09-08, is a first full investigation against
@@ -143,7 +141,7 @@ exists and has never run.
 | `AGENTS.md` | Committed. Section 5 names the gate commands, the twenty-two hook commands, the twenty-three preflight commands, the paths every validator self-test runs on and rule 1's pre-push hook; section 8 sets the handoff standard and the closeout extraction. |
 | `CHANGELOG.md` | Committed. One entry per governed commit, newest first. Entries below the 2026-09-07 rewrite entry cite pre-rewrite hashes; that entry translates them. |
 | `doctrine/DOCTRINE_STATUS.md` | The pin of record. 58 conclusions stamped, 0 bases. A row of 2026-11-14 records RT-11's amendment. No row for any Step 8 or Step 10 artifact. The R8 row's Item cell carries an escaped pipe that makes the shared reader skip it (section 4). |
-| `doctrine/SUBJECT_SELECTION.md`, `doctrine/RETENTION.md` | SS-1 to SS-21 and RT-1 to RT-19. Patches 1, 2 and 3c in. RT-11 amended in `d586f22`: no override lifts the halt. Sentences at SS-14 items 3, 5 and 6 describe mechanisms as unwritten that now exist (section 4). |
+| `doctrine/SUBJECT_SELECTION.md`, `doctrine/RETENTION.md` | SS-1 to SS-21 and RT-1 to RT-19. Patches 1, 2 and 3c in. RT-11 amended in `d586f22`: no override lifts the halt. Sentences at SS-14 items 5 and 6 describe mechanisms as unwritten that now exist (section 4). |
 | `doctrine/EGRESS.md`, `doctrine/CREDENTIAL_LIFECYCLE.md`, `doctrine/HYGIENE.md` | EG-1 to EG-6, CR-1 to CR-8, HY-1 to HY-4. EG-7 is drafted in patch 4b, not applied. |
 | `doctrine/RETENTION_LEDGER.md`, `doctrine/DISCLOSURE.md` | **Both missing.** The ledger is required at v0.1 (RT-10) and Step 11 delivers it. DISCLOSURE.md is owed since RT-18 created a second egress path. |
 | `CONFORMANCE.md` | Committed; sections 1 to 4 rewritten in `8583132` to the tree as it is: the register exists and is unreviewed, one connector passes DECLARE and rungs 1, 2 and 4 with the live canaries unperformed, the gate exits 0. |
@@ -152,7 +150,7 @@ exists and has never run.
 | `spec/divergence-register.yaml`, `spec/divergence-register.md` | **Committed in `8583132`.** 30 entries (REPLACE 16, NEW 7, DROP 5, INVERT 1, KEEP 1), 8 identical pointers, readings DR-R1 to DR-R4 and entry readings on DR-10, DR-22 and DR-23; the Markdown is generated by `tools/render_divergence_register.py` and checked for drift. |
 | `schema/pse-event-0.1.schema.json` | Committed in `4e6abda`. **Generated.** |
 | `schema/subject-authorization.schema.json` | Committed in `0e0c840`. Hand-authored, UNRATIFIED. Its `read_by` sentence says `evaluate()` validates the record against it, which the draft guard does not (SG-R13). |
-| `schema/connector-manifest.schema.json` | **Committed in `8583132`.** Hand-authored, draft 2020-12, every object closed; five kinds, emits at layer observation only, both canaries required with placeholder inputs, `canary_subject_class` from {synthetic, institutional}, a bystanders block with SS-10's three classes and dispositions {count_only, refuse}, lineage with a stratum and no duration, render strings refusing markup, `interaction_class` closed to R7's two values. Readings MF-R1 to MF-R17 in the validator's docstring; `platform_from_item` on an endpoint-unit connector since 2026-10-28. |
+| `schema/connector-manifest.schema.json` | **Committed in `8583132`.** Hand-authored, draft 2020-12, every object closed; five kinds, emits at layer observation only, both canaries required with placeholder inputs, `canary_subject_class` from {synthetic, institutional}, a bystanders block with SS-10's three classes and dispositions {count_only, refuse}, lineage with a stratum and no duration, render strings refusing markup, `interaction_class` closed to R7's two values. Readings MF-R1 to MF-R22 in the validator's docstring; `platform_from_item` on an endpoint-unit connector since 2026-10-28. |
 | `policy/semantics.yaml`, `policy/lineage.yaml`, `policy/producer-authority.yaml`, `policy/violation-codes.yaml` | Committed in `4e6abda`. **Generated.** 57 codes. |
 | `policy/subject-authorization.yaml`, `policy/retention.yaml` | Committed in `0e0c840`. Hand-authored, UNRATIFIED. `policy/retention.yaml` line 868 reads `present: true` for `canary_subject_class` since 2026-10-28, on his instruction (section 3); since `d586f22` its halt compiles `override: none` and its open entries are U-01 to U-16. `policy/subject-authorization.yaml` lines 121 to 123 and 469 call `--dispatch-paths` deferred. |
 | `conformance/must-pass.jsonl`, `conformance/must-fail.jsonl` | Committed in `4e6abda`. **Generated.** 44 events, 98 fixtures. No value appears in either. |
@@ -163,7 +161,7 @@ exists and has never run.
 | `runner/retention_sweep.py`, `runner/verify_shred.py` | **Committed 2026-11-09, drafted refusing.** The sweep decides every case, refuses every due one, deletes nothing and writes its heartbeat per held case last; verify_shred runs the five checks as PASS, FAIL or NOT RUN, has no passing path for checks 1, 2 and 4, and reports no pass while the fixture is unstamped; check 3 fails on a file SQLite keeps beside the case database; readings RS-R1 to RS-R8 in the docstrings; 14 checks and 44 controls in `app/tests/test_retention_sweep.py`. The four reads' open findings are listed in the worklog entry of 2026-11-09 under What is not claimed, and `app/README.md` names the behaviours with no control. The shred, the ledger and the receipt wait on the ISOLATED store and his stamps. |
 | `runner/subject_guard.py`, `runner/tests/` | **Committed in `8583132`, drafted UNRATIFIED.** `evaluate()` returns a Decision that serializes as a COLLECT_EVENT; the live pin refuses at step 1; 22 tests under pytest and as a script; readings SG-R1 to SG-R18 in the docstring. `runner/dispatch_allowlist.yaml` does not exist. |
 | `connectors/sherlock/` | **Committed in `8583132`.** `manifest.yaml`, `adapter.py` (parse, emit, permit-gated invoke), `site_facts.json` (481 sites from `data.json` at 9100f9d), three hand-built cassettes, `fixtures.jsonl`, 51 tests, `README.md` with SH-R1 to SH-R18. Never run. |
-| `app/` | **Committed in `8583132`.** 59 files: the store, the ingest door, projections, rebuild and replay, the loopback server, the social web view, the Lineage Drawer, PATHS, DOSSIER, INSPECTOR, SSE, the static front end, `README.md`, and 195 tests with 91 paired controls. Readings APP-R1 to APP-R30. In the kernel gate, `make test` and CI. **Since 2026-11-16** the server refuses a write before its body is read unless its Origin, Sec-Fetch-Site, token and Content-Type admit it, discards a refused write's body unparsed so that its refusal reaches the page, binds for exclusive use where the platform offers it, reports a bind the platform refuses as BIND_REFUSED_PORT, and every text field of both front ends carries the five attributes (amendment 9.27). **Since 2026-11-18** the egress guard compares what can carry a case value and not, outside a refusal's detail and the deep dive's body, the server's own words; the cookie is read pair by pair; a sixth attribute, writingsuggestions, is set; a port out of range and a uuid with a newline are refused (amendment 9.28). **Since 2026-11-24** a read or write a page on another site sent is refused before any store is opened, each workspace key takes one shape, act keys wait a second after the window gains focus, and of a route's own headers only three leave the server (amendment 9.32). |
+| `app/` | **Committed in `8583132`.** 59 files: the store, the ingest door, projections, rebuild and replay, the loopback server, the social web view, the Lineage Drawer, PATHS, DOSSIER, INSPECTOR, SSE, the static front end, `README.md`, and 195 tests with 91 paired controls. Readings APP-R1 to APP-R30. In the kernel gate, `make test` and CI. **Since 2026-11-16** the server refuses a write before its body is read unless its Origin, Sec-Fetch-Site, token and Content-Type admit it, discards a refused write's body unparsed so that its refusal reaches the page, binds for exclusive use where the platform offers it, reports a bind the platform refuses as BIND_REFUSED_PORT, and every text field of both front ends carries the five attributes (amendment 9.27). **Since 2026-11-18** the egress guard compares what can carry a case value and not, outside a refusal's detail and the deep dive's body, the server's own words; the cookie is read pair by pair; a sixth attribute, writingsuggestions, is set; a port out of range and a uuid with a newline are refused (amendment 9.28). **Since 2026-11-24** a read or write a page on another site sent is refused before any store is opened, each workspace key takes one shape, act keys wait a second after the window gains focus, and of a route's own headers only three leave the server (amendment 9.32). **Since 2026-11-25** a target the standard library cannot split is refused as no route, 404, and not answered as a fault (amendment 9.33). |
 | `app/showcase/`, `app/http/overlay.py` | **New on 2026-11-14.** A second static front end (19 files, GET only, no browser storage) served with `--ui showcase`; the classic one stays the default. `--overlay` serves a display file whose reader admits fictional stand-ins only and refuses a file inside the store or any git working tree, and a case pack in it answers the page's requests in the page. 7 checks and 29 controls in `app/tests/test_showcase.py`, two of the checks run under node. Amendment 9.24, which he ruled stands; the idiom's direction is his separate decision. |
 | `app/model/collection.py`, `app/static/views/collection.js` | **New on 2026-11-14 (slice 4).** GET `/api/cases/{case}/collection` and key 5 in the classic front end: a board for one case with a row per connector manifest, each UNVERIFIED on the server's flag because LOCAL executes no connector (EG-1), the case's CONNECTOR_HEALTH events as dated records, and a record for a connector the checkout does not carry listed apart. `halt_line` in `app/model/reads.py` names the failed shred's case, time and check and says this build reads no clearing. 20 checks and 55 controls in `app/tests/test_collection.py`. Readings APP-R35 to APP-R38; amendments 9.25 and 9.26. The showcase does not read the route. |
 | `tools/generate_pse.py`, `tools/build_corpus.py`, `tools/validate.py`, `tools/validate_layer_model.py`, `tools/validate_doctrine.py`, `tools/validate_hygiene.py`, `tools/validate_ontology.py`, `tools/validate_cast.py`, `tools/since_last_record.py`, `gate_log.py` | Committed earlier, unchanged in `8583132`. |
@@ -188,13 +186,14 @@ stamp is a whole-artifact dated row he authors, and any change to the list
 after it is a new Class F act.
 
 **Three test files still mention the design brief outside the repository**
-(`app/tests/test_corpus.py` line 3, `test_http.py` line 333, `test_store.py`
-line 105); the five production docstrings cite the design amendments.
+(`app/tests/test_corpus.py` line 3, `test_http.py` line 459 in
+check_deep_dive_refuses_and_writes_nothing, `test_store.py` line 105); the
+five production docstrings cite the design amendments.
 
 **The 29 decisions in the register** of Step 8, the readings of
 Steps 9, 10 and 12 and the application (DR, MF, now to MF-R22, PIN-R9, SG, VA,
 DA, SH, CC, APP, now to APP-R38, and RS-R1 to RS-R8), and the design
-amendments 9.1 to 9.32. Each is recorded where its artifact is and in the
+amendments 9.1 to 9.33. Each is recorded where its artifact is and in the
 record folder. Four of MF's, put to him by name, he kept on 2026-11-11.
 
 **Patch 4b.** Four Class F items: EG-7, CR-3's environment-variable item, CR-6's
@@ -224,9 +223,9 @@ dollars non-recurring and 205 a month.
 
 ## 4. Known gaps
 
-- **Three sentences in rank-1 doctrine and five in rank-3 files describe
+- **Two sentences in rank-1 doctrine and five in rank-3 files describe
   mechanisms as unwritten that now exist:** `doctrine/SUBJECT_SELECTION.md`
-  lines 760, 782 to 783 and 813 to 818 (SS-14 items 3, 5 and 6), the two policy
+  lines 792 to 793 and 823 to 828 (SS-14 items 5 and 6), the two policy
   passages, the schema's `read_by` sentence and two ontology passages named in
   section 2. Each file is his to amend.
 - **The R8 row of `doctrine/DOCTRINE_STATUS.md` carries an escaped pipe** in its
@@ -316,7 +315,7 @@ were fixed before the commit or are recorded as open. A Sonnet second model
 read the showcase on 2026-11-13, a Fable 5.2 one its overlay work on 11-14,
 and an Opus 5.5 one slice 4's first build that day; what each found is fixed.
 Opus 5.5 models read the RT-11 paper and change on 11-14 and its rework on 11-16;
-Opus models read the HTTP boundary's build, Fable 5.2 its rework twice, 9.28 and 9.32.
+Opus models read the HTTP boundary's build, Fable 5.2 its rework twice, 9.28, 9.32 and 9.33.
 
 ## 6. Session context that lives outside this repository
 

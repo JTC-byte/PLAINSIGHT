@@ -22,6 +22,37 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-25. The audit's fixes: a target the standard library cannot split is refused as no route, and five validator refusals name what was refused and the legal moves (amendment 9.33).**
+
+  **What changed.** A request target `urllib.parse.urlsplit` refuses is
+  answered 404, ROUTE_NOT_FOUND, with no fault logged, where it was answered
+  500 as SERVER_FAULT. LM_LAYER_UNUSED, LM_CONFIDENCE_INCONSISTENT,
+  LM_PRODUCER_INDEX_DRIFT, CORPUS_EMPTY and the hygiene check's em dash
+  refusal name what was refused, the rule and the legal moves, and the
+  layer-model self-test pins the words of four of them. Three dead names and
+  a stale docstring go, and eleven documentation items are corrected.
+
+  **Which surfaces moved.** `app/http/server.py`, `app/http/acts.py`,
+  `app/model/reads.py`, `app/showcase/lib/model.js`,
+  `app/showcase/views/status.js`, `app/tests/test_http.py`,
+  `tools/validate.py`, `tools/validate_layer_model.py`,
+  `tools/validate_hygiene.py`, `tools/validate_authorization.py`, the
+  app-tests note in `tools/validate_conformance.py`, the `$comment` of
+  `schema/connector-manifest.schema.json`, `README.md`, `CONFORMANCE.md`,
+  `app/README.md`, `conformance/connector-harness/README.md`,
+  `docs/PLAINSIGHT-design.md` (9.33), the handoff, the worklog and its
+  archive, this file.
+
+  **Validation.** 472 paired controls, one more; the layer-model self-test at
+  66 cases, four more. A Fable 5.2 read returned READ WITH FINDINGS with no
+  must-fix; its four should-fixes and three of its text nits are taken. The
+  kernel gate and the hook ran on the staged tree under the heavy-run lock.
+
+  **What did not change.** No schema constraint, doctrine, policy, ontology
+  or generated file, and no stored row. Every validator refuses what it
+  refused before; only the texts and one traceback, now a refusal, differ.
+  Nothing is pushed by this commit.
+
 - **2026-11-24. The rest of the P6 read: the page rule before any store is opened, one shape per workspace key, act keys held after focus, three route headers, and four smaller edges (amendment 9.32).**
 
   **What changed.** A GET under `/api/`, and every write, meets the

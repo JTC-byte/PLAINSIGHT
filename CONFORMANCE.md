@@ -226,13 +226,14 @@ complete typed handle while the ontology check it exercises still fires. Neither
 change narrows the scan. Both values remain in git history, which no
 commit-time check reaches.
 
-A green kernel-gate run means twenty-four implemented checks passed and four
-unratified checks refused in the way the list says they refuse, while two stubs
-checked nothing and two checks did not run at all because the credential pool
-and the case store do not exist. That is a regression gate on the checks that
-exist. It is not a conformance claim about PSE's semantics beyond what the two
-corpora exercise, and it is not a conformance claim about any connector, which
-only DECLARE and the five rungs of section 3 together make.
+A green kernel-gate run means twenty-six implemented checks passed and four
+unratified checks refused in the way the list says they refuse, while one stub
+ran with its exit code unread and two checks did not run at all because the
+credential pool and the case store do not exist. That is a regression gate on
+the checks that exist. It is not a conformance claim about PSE's semantics
+beyond what the two corpora exercise, and it is not a conformance claim about
+any connector, which only DECLARE and the five rungs of section 3 together
+make.
 
 ## 5. Two requirements on the future fixture runner
 

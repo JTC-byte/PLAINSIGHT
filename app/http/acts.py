@@ -44,9 +44,9 @@ one motivating claim per act (doctrine/SUBJECT_SELECTION.md SS-16, amendment
 runner/. While runner/subject_guard.py does not exist it returns "NOT
 DISPATCHED, no subject gate exists yet (Step 10): nothing was collected" with
 the legal moves; while the gate file exists and is not connected, it says so.
-The app never emits a COLLECT_EVENT, never mints an AUTHORIZE_EVENT GRANT or an
-SS-4 record, and p mints no VERIFY. app/tests/test_http.py scans app/ for any
-constructor of either event type and for any import of runner.
+The app never emits a COLLECT_EVENT and never mints an AUTHORIZE_EVENT GRANT or
+an SS-4 record. app/tests/test_http.py scans app/ for any constructor of either
+event type and for any import of runner.
 """
 
 from __future__ import annotations

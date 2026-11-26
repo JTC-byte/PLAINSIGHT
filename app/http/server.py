@@ -285,6 +285,17 @@ def refusal_variable_text(refusal: Refusal) -> str:
     return refusal.detail or ""
 
 
+def split_target(target: str):
+    """The request target split by urlsplit, or ROUTE_NOT_FOUND for a target urlsplit refuses, such as one whose
+    host opens a bracket it never closes. That target names no route, as a target naming a scheme or a host names
+    none, so it is refused as one, 404, and not answered as a server fault, 500, whose moves send the operator to
+    retry and to verify the store (amendment 9.33). routes.request_parts already reads such a target whole."""
+    try:
+        return urlsplit(target)
+    except ValueError:
+        raise Refusal("ROUTE_NOT_FOUND") from None
+
+
 def with_security_headers(headers: dict) -> dict:
     """A response's headers: of those a route gives, only the three names ROUTE_HEADER_NAMES lists, in any letter
     case, then SECURITY_HEADERS set last. A route's header of any other name is dropped, so no route can send a
@@ -527,7 +538,7 @@ class Handler(BaseHTTPRequestHandler):
             if any(self.app.guard.scan_request(part) for part in routes.request_parts(target, self.app.static)):
                 self.app.guard.count("request")
                 raise Refusal("REQUEST_VALUE_REFUSED")
-            split = urlsplit(target)
+            split = split_target(target)
             if split.scheme or split.netloc or split.fragment:
                 raise Refusal("ROUTE_NOT_FOUND")
             if method in ("HEAD", "DELETE", "PATCH"):

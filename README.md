@@ -3,16 +3,18 @@
 An OSINT common operating plane, and PSE, the ZMeta-derived semantic dialect it
 runs on.
 
-**Status: Wave 0 committed, and Steps 4 through 8 are committed with the gates
-that check them.** Every doctrine conclusion has been recorded since 2026-08-27
+**Status: Wave 0 committed, and Steps 4 to 9 are committed with the gates that
+check them; Step 8 and Step 10 are drafted UNRATIFIED and refuse until
+stamped.** Every doctrine conclusion has been recorded since 2026-08-27
 and every basis is deliberately unstamped. The layer model, the selector
 registry, the unsealed cast draft, and the validators that read them landed in
 `f4e00e1`. The event schema and the four generated policy files landed in
 `4e6abda`. The subject-authorization schema, the compiled subject-authorization
 and retention policies, their conformance artifacts and their validators landed
-in `0e0c840`, every one unratified and refusing until it is stamped. No
-collection mechanism exists. No connector exists. Nothing here has touched a
-platform.
+in `0e0c840`, every one unratified and refusing until it is stamped. `8583132`
+added the first connector, `connectors/sherlock/`, on hand-built cassettes. Its
+`invoke()` refuses without a permit from `runner/subject_guard.py`, and the guard
+refuses every request on this tree. Nothing here has touched a platform.
 
 ## What this is
 
@@ -82,9 +84,9 @@ policy/       compiled doctrine and semantics, read by validators
 conformance/  must-pass and must-fail corpora, harnesses
 tools/        validators and diagnostics
 synthetic/    the designed cast and sealed ground truth
-connectors/   one directory per connector. empty at Wave 0.
-runner/       subject guard, retention sweep, shred verification. empty at Wave 0.
-app/          the analyst interface. empty at Wave 0.
+connectors/   one directory per connector. sherlock/ only, on cassettes.
+runner/       subject guard, retention sweep, shred verification, watchdog.
+app/          the analyst interface, on the synthetic corpus.
 docs/         design records, worklog, handoff
 ```
 
@@ -101,9 +103,12 @@ open. Those findings and the operator's queue are the next work, and the
 handoff's Resume here names both. A first live run waits on SS-14 item 6, which
 the handoff's section 3 lists in full: the doctrine, the Step 8 artifacts, the
 selector registry's proposed rows and the contract's sections 5 and 12 stamped
-on the operator's decisions, the cast filled and sealed, and a dispatch
-allowlist and preflight in a runner that Steps 10 to 13 have not yet built. The
-four Class F items drafted as patch 4b wait on the operator separately.
+on the operator's decisions, the cast filled and sealed,
+`runner/dispatch_allowlist.yaml`, and the four-check preflight in the runner
+process, none of which exists yet; `runner/` holds the subject guard, the
+retention sweep, shred verification and the watchdog, and no module there
+dispatches a connector. The four Class F items drafted as patch 4b wait on the
+operator separately.
 
 ## Relationship to the rest of Z-ISR
 

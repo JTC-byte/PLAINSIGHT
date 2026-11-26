@@ -193,16 +193,6 @@ export function sources(model, roleOf) {
     .sort((a, b) => a.role.order - b.role.order || a.producer.localeCompare(b.producer));
 }
 
-/** The node a claim, item, cluster or event names, by any of the ids the server uses. */
-export function nodeFor(model, id) {
-  if (model.nodes.has(id)) return model.nodes.get(id);
-  for (const n of model.nodes.values()) {
-    if (n.created_by_event_id === id) return n;
-    if ((n.lineage_heads || []).includes(id)) return n;
-  }
-  return null;
-}
-
 /** Tokens that every node carries are stated once for the whole web, never dropped. */
 export function commonTokens(model) {
   const all = [...model.nodes.values()];

@@ -567,10 +567,22 @@ def iter_jsonl(path: Path):
                 yield n, json.loads(line)
 
 
+def _refuse_empty_corpus(path: Path) -> None:
+    """CORPUS_EMPTY for a graded corpus. The two corpora are generated, and tools/build_corpus.py is their only
+    writer, so the moves name it rather than invite a hand edit (the audit of 2026-11-24, R3-20)."""
+    _refuse(
+        "CORPUS_EMPTY",
+        path.relative_to(ROOT).as_posix(),
+        "contains no fixtures; an empty file proves nothing, so the corpus is refused rather than graded as passing",
+        "run python tools/build_corpus.py, the only writer of conformance/must-pass.jsonl and "
+        "conformance/must-fail.jsonl; or restore the file from git",
+    )
+
+
 def grade_must_pass(path: Path, pol: Policy, humans: set[str], quiet: bool) -> int:
     rows = list(iter_jsonl(path))
     if not rows:
-        _refuse("CORPUS_EMPTY", path.relative_to(ROOT).as_posix(), "contains no fixtures; an empty file proves nothing", "restore the corpus")
+        _refuse_empty_corpus(path)
         return 1
     index = Index([r.get("event") for _, r in rows])
     failures = 0
@@ -587,7 +599,7 @@ def grade_must_pass(path: Path, pol: Policy, humans: set[str], quiet: bool) -> i
 def grade_must_fail(path: Path, pol: Policy, humans: set[str], quiet: bool) -> int:
     rows = list(iter_jsonl(path))
     if not rows:
-        _refuse("CORPUS_EMPTY", path.relative_to(ROOT).as_posix(), "contains no fixtures; an empty file proves nothing", "restore the corpus")
+        _refuse_empty_corpus(path)
         return 1
     failures = 0
     names = {r.get("name") for _, r in rows}
@@ -711,9 +723,32 @@ def self_test(pol: Policy, humans: set[str]) -> int:
         elif code in after:
             print(f"SELF-TEST FAIL {label}: {code} still fires after the break, so the check is not load-bearing")
             failures += 1
+    # An empty corpus is refused, and the refusal names the corpora's only writer (R3-20).
+    import contextlib
+    import io
+
+    def no_rows(path):
+        return iter(())
+
+    real_iter = globals()["iter_jsonl"]
+    for label, grade, path in (("must-pass", grade_must_pass, MUST_PASS), ("must-fail", grade_must_fail, MUST_FAIL)):
+        err = io.StringIO()
+        globals()["iter_jsonl"] = no_rows
+        try:
+            with contextlib.redirect_stderr(err):
+                rc = grade(path, pol, humans, True)
+        finally:
+            globals()["iter_jsonl"] = real_iter
+        said = err.getvalue()
+        if rc != 1 or "REFUSED CORPUS_EMPTY" not in said or "tools/build_corpus.py" not in said:
+            print(f"SELF-TEST FAIL an empty {label} corpus: not refused as CORPUS_EMPTY naming tools/build_corpus.py")
+            failures += 1
     if failures:
         return 1
-    print(f"validate --self-test ok: {len(cases)} deliberate breaks, {len(cases)} caught")
+    print(
+        f"validate --self-test ok: {len(cases)} deliberate breaks, {len(cases)} caught; "
+        "an empty corpus of either kind refused, naming its writer"
+    )
     return 0
 
 

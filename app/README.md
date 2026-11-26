@@ -191,7 +191,11 @@ opener policy, are readings that await the maintainer's confirmation.
 
 Every URL carries uuids and fixed words only. The query keys are focus, hops,
 sector, view, lineage, dir, after, from and to; any other key is refused with
-QUERY_KEY_REFUSED.
+QUERY_KEY_REFUSED. A request target that names a scheme, a host or a fragment
+matches no route and is refused with ROUTE_NOT_FOUND, and so is one the standard
+library cannot split, such as http://[, whose host opens a bracket it never
+closes: it is answered 404 and logged with no fault, where before it was answered
+SERVER_FAULT, 500 (amendment 9.33).
 
 - GET `/`, `/c/<case>/<view>`: the page. The views are dossier, web, paths, list
   and collection.

@@ -27,7 +27,8 @@ absence, lineage and `forbidden_paths` expectations
 `docs/PLAINSIGHT-FOUNDATION.md` section 4.4 names have no key in the schema yet,
 so a line carrying one is refused as an unknown key (reading MF-R15).
 
-The runner that calls an adapter against these fixtures,
-`tools/validate_connector_conformance.py`, arrives with the first connector. Until
-then no fixture is executed, and a fixture that lints is a fixture whose shape is
-known, not a connector whose behaviour is proven.
+The runner that calls an adapter against these fixtures is
+`tools/validate_connector_conformance.py`, and the kernel gate runs it with
+`--all`. It replays each fixture's cassette through the adapter, so a fixture
+that passes there proves the adapter against a cassette, not a connector's
+behaviour against a live target.

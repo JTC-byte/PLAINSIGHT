@@ -3304,6 +3304,34 @@ def test_stdlib_rejections_name_their_cause(ctx):
     check_stdlib_rejections_name_their_cause(ctx)
 
 
+def check_a_target_urlsplit_refuses_is_no_route(ctx):
+    """A request target that urlsplit refuses, here one whose host opens a bracket it never closes, names no
+    route and is refused as ROUTE_NOT_FOUND, 404, as a target naming a scheme or a host is, and no log line
+    records a fault (amendment 9.33). It passes the Host check and the guard scan, because routes.request_parts
+    reads such a target whole. Before 9.33 it reached a bare urlsplit in the dispatcher and was answered
+    SERVER_FAULT, 500, with ValueError logged as a fault and moves that sent the operator to verify the store.
+    No browser sends such a target; a local client can."""
+    c = Client(ctx)
+    host = f"Host: 127.0.0.1:{c.port}\r\n".encode()
+    raw = _raw_request(c, b"GET http://[ HTTP/1.1\r\n" + host + b"Connection: close\r\n\r\n")
+    assert raw.startswith(b"HTTP/1.1 404") or raw.startswith(b"HTTP/1.0 404"), \
+        f"a target urlsplit refuses was not answered 404: {raw[:40]!r}"
+    assert _refused_code(raw) == "ROUTE_NOT_FOUND", "a target urlsplit refuses was not refused as no route"
+    assert c.logs and len(c.logs[-1]) == 5 and c.logs[-1][3] == 404, \
+        f"a target urlsplit refuses was logged as a fault: {c.logs[-1:]}"
+
+
+def break_target_split_bare(ctx):
+    """The dispatcher as it was before amendment 9.33: urlsplit called bare, so its ValueError is a fault."""
+    from urllib.parse import urlsplit
+
+    ctx.mp.setattr(server, "split_target", urlsplit)
+
+
+def test_a_target_urlsplit_refuses_is_no_route(ctx):
+    check_a_target_urlsplit_refuses_is_no_route(ctx)
+
+
 def check_unicode_digits_refused(ctx):
     c = Client(ctx)
     c.login()
@@ -3655,4 +3683,6 @@ CONTROLS = [
     ("a refused act names the key the request sent", check_a_refused_acts_key_is_not_named, break_refused_act_names_the_sent_key),
     ("the bind made through HTTPServer.server_bind", check_the_bind_looks_up_no_name, break_bind_through_httpserver),
     ("the notice uuid without its length", check_a_notice_uuid_and_a_newline_is_no_uuid, break_notice_uuid_without_its_length),
+    # the audit of 2026-11-24, R3-09 (amendment 9.33)
+    ("the target split by a bare urlsplit", check_a_target_urlsplit_refuses_is_no_route, break_target_split_bare),
 ]

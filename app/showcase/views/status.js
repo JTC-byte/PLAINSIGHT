@@ -129,7 +129,3 @@ export function renderStatus(bar, ctx, onRefresh) {
     }, h("span", { class: "lead" }, c.lead), c.rest ? h("span", { class: "txt" }, c.rest) : null, c.rule ? h("span", { class: "rule" }, c.rule) : null)),
     onRefresh ? h("button", { class: "btn primary", type: "button", onclick: onRefresh, title: "the store changed since this view was read" }, "The case changed · refresh") : null));
 }
-
-export function stateChips(header) {
-  return chips(header);
-}

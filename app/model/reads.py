@@ -76,17 +76,6 @@ def events(conn, case_id: str, event_type: str, subtypes=None) -> list[dict]:
     return out
 
 
-def children(conn, case_id: str, event_id: str) -> list[dict]:
-    """Events whose lineage names `event_id` as a parent, in seq order."""
-    rows = conn.execute(
-        SKELETON_SELECT
-        + "WHERE s.case_id = ? AND s.parents_json IS NOT NULL "
-        "AND EXISTS (SELECT 1 FROM json_each(s.parents_json) j WHERE j.value = ?) ORDER BY s.seq",
-        (case_id, event_id),
-    )
-    return [_shape(r) for r in rows]
-
-
 def max_seq(conn, case_id: str) -> int:
     return conn.execute("SELECT COALESCE(MAX(case_seq), 0) FROM event_skeleton WHERE case_id = ?", (case_id,)).fetchone()[0]
 

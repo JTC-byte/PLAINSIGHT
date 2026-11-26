@@ -1362,8 +1362,17 @@ def check(model: dict, text: str) -> list[Finding]:
                     "remove the layer, or assign a type to it",
                 )
             )
-        if not isinstance(ldef, dict) or "never_carries" not in ldef or "may_carry" not in ldef:
-            f.append(Finding("LM_LAYER_UNUSED", f"layers.{lname}", "a layer declares may_carry and never_carries", "add both lists"))
+        missing = [k for k in ("may_carry", "never_carries") if not isinstance(ldef, dict) or k not in ldef]
+        if missing:
+            f.append(
+                Finding(
+                    "LM_LAYER_UNUSED",
+                    f"layers.{lname}",
+                    f"the layer does not declare both may_carry and never_carries (missing: {', '.join(missing)}), "
+                    "so what it may and may not carry is not closed (L-05)",
+                    f"add the missing {'list' if len(missing) == 1 else 'lists'}, or remove the layer if no type needs it",
+                )
+            )
 
     # L-10. Named, so deleting the line fails here and not somewhere generic, and
     # an exact set rather than a membership test, because any_of means one
@@ -1427,7 +1436,17 @@ def check(model: dict, text: str) -> list[Finding]:
     if conf.get("mode") == "prohibited_everywhere" and _as_list(conf.get("permitted_types")):
         f.append(Finding("LM_CONFIDENCE_INCONSISTENT", "confidence", "mode is prohibited_everywhere and permitted_types is not empty", "make the two agree"))
     if not conf.get("violation_code"):
-        f.append(Finding("LM_CONFIDENCE_INCONSISTENT", "confidence.violation_code", "missing", "name the code"))
+        named = sorted({c for c in ((t.get("confidence") or {}).get("violation_code") for t in types.values()) if c})
+        f.append(
+            Finding(
+                "LM_CONFIDENCE_INCONSISTENT",
+                "confidence.violation_code",
+                "confidence.violation_code is absent or empty, so the global confidence decision names no code, "
+                "while each type's confidence section still names its own (L-08)",
+                "set it to a code that violation_codes declares; the types' own confidence sections name "
+                f"{', '.join(named) or 'none'}",
+            )
+        )
 
     # L-19 lineage matrix
     matrix = lineage.get("matrix") or {}
@@ -1488,8 +1507,24 @@ def check(model: dict, text: str) -> list[Finding]:
     for (t, s) in global_pairs:
         if t not in types or s not in (types[t].get("subtypes") or {}):
             f.append(Finding("LM_PRODUCER_INDEX_DRIFT", f"producer_authority index {t}.{s}", "names a type or subtype that does not exist", "correct the reference"))
-    if set(_as_list(producers.get("require_match_for_event_types"))) != set(types.keys()):
-        f.append(Finding("LM_PRODUCER_INDEX_DRIFT", "producer_authority.require_match_for_event_types", "does not name exactly the declared types", "list every type"))
+    listed = {str(t) for t in _as_list(producers.get("require_match_for_event_types"))}
+    declared = {str(t) for t in types}
+    if listed != declared:
+        omitted = sorted(declared - listed)
+        extra = sorted(listed - declared)
+        said = [f"omits {', '.join(omitted)}"] if omitted else []
+        said += [f"names {', '.join(extra)}, which no event type declares"] if extra else []
+        moves = [f"add {', '.join(omitted)}"] if omitted else []
+        moves += [f"remove {', '.join(extra)}"] if extra else []
+        f.append(
+            Finding(
+                "LM_PRODUCER_INDEX_DRIFT",
+                "producer_authority.require_match_for_event_types",
+                f"does not name exactly the declared types: it {' and '.join(said)}, so the list the generated "
+                "policy carries differs from the types the model declares (L-19)",
+                "; ".join(moves),
+            )
+        )
     for t in HUMAN_ONLY_TYPES:
         if t not in _as_list(producers.get("human_identity_only")):
             f.append(Finding("LM_WILDCARD_ON_HUMAN_TYPE", "producer_authority.human_identity_only", f"omits {t}", "add it"))
@@ -1843,8 +1878,9 @@ def check(model: dict, text: str) -> list[Finding]:
 # ---------------------------------------------------------------------------
 
 
-def _mutations() -> list[tuple[str, callable, str, bool, str]]:
-    """(description, mutator(model) -> optional new text, expected code, expect_only, why).
+def _mutations() -> list[tuple]:
+    """(description, mutator(model) -> optional new text, expected code, expect_only, why), and on some cases a
+    sixth field, the words a finding of the expected code must carry.
 
     `expect_only` False means the mutation's damage genuinely reaches more than
     one check, and the fifth field says how. Every False here is a sentence a
@@ -2081,6 +2117,22 @@ def _mutations() -> list[tuple[str, callable, str, bool, str]]:
     def orphan_layer(m):
         m["layers"]["orphan"] = {"purpose": "none", "may_carry": [], "never_carries": []}
 
+    # --- the refusal texts the audit of 2026-11-24 read as wrong or bare ------
+    # Each case below also names the words its finding must carry (R3-28, R3-29
+    # and R3-30), because the code alone fired before the text was corrected.
+
+    def drop_layer_may_carry(m):
+        del m["layers"]["adjudication"]["may_carry"]
+
+    def drop_confidence_code(m):
+        del m["confidence"]["violation_code"]
+
+    def require_match_omit_type(m):
+        m["producer_authority"]["require_match_for_event_types"].remove("LINK_EVENT")
+
+    def require_match_extra_type(m):
+        m["producer_authority"]["require_match_for_event_types"].append("TENTH_EVENT")
+
     return [
         ("drop a type", drop_type, "LM_TYPE_COUNT", False,
          "removing a type orphans its layer, its lineage matrix row, its producer index "
@@ -2167,6 +2219,17 @@ def _mutations() -> list[tuple[str, callable, str, bool, str]]:
         ("truncate a code's fires_when at a comma, as an unquoted flow mapping does",
          truncate_fires_when, "LM_CODE_ENTRY_KEYS", True, ""),
         ("blank a code's fires_when", blank_fires_when, "LM_CODE_ENTRY_KEYS", True, ""),
+        ("drop a layer's may_carry", drop_layer_may_carry, "LM_LAYER_UNUSED", False,
+         "the layer's types still declare payload fields, and a may_carry that lists none of "
+         "them is may_carry drift too",
+         ("missing: may_carry", "(L-05)", "add the missing list")),
+        ("drop the global confidence violation_code", drop_confidence_code, "LM_CONFIDENCE_INCONSISTENT", True, "",
+         ("is absent or empty", "names no code", "(L-08)", "CONFIDENCE_PROHIBITED")),
+        ("omit a declared type from require_match_for_event_types", require_match_omit_type,
+         "LM_PRODUCER_INDEX_DRIFT", True, "",
+         ("omits LINK_EVENT", "differs from the types the model declares", "(L-19)", "add LINK_EVENT")),
+        ("name an undeclared type in require_match_for_event_types", require_match_extra_type,
+         "LM_PRODUCER_INDEX_DRIFT", True, "", ("names TENTH_EVENT", "(L-19)", "remove TENTH_EVENT")),
     ]
 
 
@@ -2181,18 +2244,22 @@ def self_test(model: dict, text: str) -> int:
     cascading = 0
     exercised: set[str] = set()
     muts = _mutations()
-    for desc, mutate, expected, only, why in muts:
+    for desc, mutate, expected, only, why, *says in muts:
         m = copy.deepcopy(model)
         t = text
         new_text = mutate(m)
         if isinstance(new_text, str):
             t = text + new_text
-        fired = {fnd.code for fnd in check(m, t)}
+        found = check(m, t)
+        fired = {fnd.code for fnd in found}
         exercised |= fired
+        words = says[0] if says else ()
         if expected not in fired:
             ok, note = False, f", fired {sorted(fired)}"
         elif only and fired != {expected}:
             ok, note = False, f", also fired {sorted(fired - {expected})} and claims expect_only"
+        elif words and not any(all(w in fnd.render() for w in words) for fnd in found if fnd.code == expected):
+            ok, note = False, f", and no {expected} finding says all of {list(words)}"
         else:
             ok, note = True, ""
         if ok and not only:
