@@ -5,7 +5,10 @@
 # and from every worktree of one whose tree holds this file, runs
 # tools/push_rule.py with git's ref lines on stdin. It refuses unless
 # PLAINSIGHT_PUSH_CASE names a file that names the new tip of every ref the
-# push updates and every ref it deletes.
+# push updates and every ref it deletes. A worktree whose own config.worktree
+# sets core.hooksPath runs the hook that path names instead: the desktop app's
+# worktrees name the main checkout's absolute .githooks, so their hook is read
+# from that working copy.
 #
 # git push --no-verify skips this hook, and so does a checkout whose
 # core.hooksPath is unset, so it stops an accidental push rather than a

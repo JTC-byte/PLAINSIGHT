@@ -69,8 +69,8 @@ def _now() -> str:
 
 def ingest_path(store, path, humans=None) -> IngestResult:
     """The CLI path: check the source, read its rows, ingest them."""
-    source = door.check_source(path, store.environment)
-    rows = door.read_rows(path)
+    source, data = door.read_source(path, store.environment)
+    rows = door.parse_rows(data)
     return ingest_batch(store, rows, humans, source=source)
 
 

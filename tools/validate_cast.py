@@ -865,6 +865,33 @@ def self_test(model: dict, quiet: bool = False) -> int:
                     f"{label} ({state}): expected {expected}, got {sorted(codes) or 'nothing'}"
                 )
 
+    # The gate's own entry over a truth file holding a byte that is not UTF-8, in
+    # a scratch copy: it must refuse with exit 2, not end in a traceback. The run
+    # is silenced and records no telemetry.
+    import contextlib
+    import io
+    import tempfile
+
+    global CAST, _telemetry
+    held_cast, held_tel = CAST, _telemetry
+    code = None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "GROUND_TRUTH.yaml"
+            bad.write_bytes(held_cast.read_bytes() + b"\n# \xff\n")
+            CAST, _telemetry = bad, (lambda *a, **k: None)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = main(["--quiet"])
+    except Exception as exc:  # noqa: BLE001, a crash is the defect under test
+        code = type(exc).__name__
+    finally:
+        CAST, _telemetry = held_cast, held_tel
+    if code == 2:
+        if not quiet:
+            print(f"  refused as designed  {'CAST_FILE_UNREADABLE':38} the gate main() over a truth file that is not UTF-8")
+    else:
+        missed.append(f"the gate main() over a truth file that is not UTF-8: expected exit 2, got {code}")
+
     if missed:
         print(
             "REFUSED CAST_SELF_TEST_FAILED\n"
@@ -932,15 +959,19 @@ def main(argv: list[str]) -> int:
         _telemetry("error")
         return 2
 
+    # A byte that is not UTF-8 refuses here too. Until the audit of 2026-11-26
+    # (C2-05) it ended the gate in a traceback and exit 1, a refusal's code.
     try:
         raw = CAST.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = getattr(exc, "strerror", None) or f"{type(exc).__name__}, a byte that is not UTF-8"
         print(
             "REFUSED CAST_FILE_UNREADABLE\n"
             f"  where: {REL}\n"
-            f"  what:  the truth file could not be read ({exc.strerror}). Every "
+            f"  what:  the truth file could not be read ({reason}). Every "
             "precision and recall figure in this program is computed against it\n"
-            "  moves: create the file, or correct the path in tools/validate_cast.py",
+            "  moves: create the file, or correct the path in tools/validate_cast.py; "
+            "or re-save it as UTF-8",
             file=sys.stderr,
         )
         _telemetry("error")

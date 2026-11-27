@@ -35,6 +35,13 @@ cannot read is refused as `HYGIENE_YAML_KEY_UNCHECKED` rather than passed. The
 file set is `git ls-files`, so the check needs git and PyYAML, and exits 2
 without either or on a tracked YAML file that is not UTF-8.
 
+Since 2026-11-27 every file the gate reads is read through one reader, so a
+governed file, the artifact register, the handoff, the worklog or the Makefile
+that is not UTF-8 is refused as `HYGIENE_TREE_UNREADABLE`, exit 2, naming the
+file, where it ended the gate in a traceback and exit 1. The inventory reads no
+tool named only in a Makefile comment, and `--self-test` refuses a tracked
+Markdown file that no glob of the governed set reaches.
+
 Exit codes: 0 clean, 1 violations found, 2 the tree could not be read.
 """
 
@@ -60,6 +67,9 @@ PROSE_GLOBS = (
     # Since 2026-11-26: the Markdown beside the code, which was checked by hand only (the handoff's known gap).
     "app/*.md", "connectors/*/*.md", "conformance/connector-harness/*.md", "conformance/connector-harness/*/*.md",
     "conformance/gate/*.md",
+    # Since the audit of 2026-11-26 (C2-08): the cast's prose, the one tracked Markdown file the globs above missed.
+    # --self-test refuses a tracked Markdown file that no glob reaches.
+    "synthetic/*.md",
 )
 
 #: Files exempt from the voice gate, with the reason. `docs/` carries four
@@ -123,7 +133,7 @@ def registered_artifacts() -> set[str]:
     if not plan.is_file():
         return set()
     out: set[str] = set()
-    for cited in PATH_REF_RE.findall(plan.read_text(encoding="utf-8")):
+    for cited in PATH_REF_RE.findall(_read(plan)):
         out.add(cited)
         if "*" in cited:
             out.add(cited.split("*")[0].rstrip("/"))
@@ -146,14 +156,37 @@ class Finding:
 
 
 class Unreadable(Exception):
-    """The YAML check could not build its file set or load its parser, so it checked nothing."""
+    """A file the gate reads could not be read as UTF-8, or the YAML check could not build its file set or load its
+    parser, so the gate checked nothing past it."""
 
 
-def tracked_yaml() -> list[str]:
-    """Every tracked .yaml and .yml file, from the index by `git ls-files`."""
+#: The legal moves printed with HYGIENE_TREE_UNREADABLE.
+UNREADABLE_MOVES = (
+    "re-save the file it names as UTF-8, or restore it from HEAD with git restore; "
+    "where git or PyYAML is the cause, put git on PATH or install PyYAML"
+)
+
+
+def _read(path: Path) -> str:
+    """A file's text. One that is not UTF-8, or cannot be opened, is refused as HYGIENE_TREE_UNREADABLE, exit 2,
+    naming the file, where it ended the gate in a traceback and exit 1 (the audit of 2026-11-26, C2-05)."""
+    try:
+        rel = path.relative_to(ROOT).as_posix()
+    except ValueError:
+        rel = str(path)
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise Unreadable(f"{rel} is not UTF-8 ({exc.reason} at byte {exc.start}), so nothing past it was checked") from None
+    except OSError as exc:
+        raise Unreadable(f"{rel} could not be read ({exc.strerror or type(exc).__name__}), so nothing past it was checked") from None
+
+
+def tracked_files(*patterns: str) -> list[str]:
+    """Every tracked file matching one of `patterns`, from the index by `git ls-files`."""
     try:
         proc = subprocess.run(
-            ["git", "ls-files", "-z", "--", "*.yaml", "*.yml"],
+            ["git", "ls-files", "-z", "--", *patterns],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -161,10 +194,22 @@ def tracked_yaml() -> list[str]:
             errors="replace",
         )
     except OSError as exc:
-        raise Unreadable(f"git could not be run ({exc}), so no YAML file was checked") from None
+        raise Unreadable(f"git could not be run ({exc}), so the tracked files were not listed") from None
     if proc.returncode != 0:
-        raise Unreadable("git ls-files failed, so no YAML file was checked: " + proc.stderr.strip()[:200])
+        raise Unreadable("git ls-files failed, so the tracked files were not listed: " + proc.stderr.strip()[:200])
     return sorted(n for n in proc.stdout.split("\0") if n.strip())
+
+
+def gate_inventory(makefile_text: str) -> set[str]:
+    """The tools a Makefile target runs: each `python tools/x.py` outside a comment. A comment that names a tool
+    satisfied the inventory before the audit of 2026-11-26 (C2-07), so a tool no target ran passed as gated."""
+    code = "\n".join(line.split("#", 1)[0] for line in makefile_text.splitlines())
+    return set(re.findall(r"python tools/(\w+\.py)", code))
+
+
+def tracked_yaml() -> list[str]:
+    """Every tracked .yaml and .yml file, from the index by `git ls-files`."""
+    return tracked_files("*.yaml", "*.yml")
 
 
 def yaml_key_findings(text: str, where: str) -> list[Finding]:
@@ -303,7 +348,7 @@ def check() -> list[Finding]:
 
     for path in files:
         rel = path.relative_to(ROOT).as_posix()
-        text = path.read_text(encoding="utf-8")
+        text = _read(path)
         lines = text.splitlines()
 
         # Structure applies to every file, exempt or not: a broken table is a
@@ -378,7 +423,7 @@ def check() -> list[Finding]:
             # editing them falsifies what was true when they were written.
             if rel in VOICE_EXEMPT:
                 continue
-            text = path.read_text(encoding="utf-8")
+            text = _read(path)
             for n, line in enumerate(text.splitlines(), 1):
                 for cited in PATH_REF_RE.findall(line):
                     if cited.endswith("/") or "*" in cited:
@@ -400,7 +445,7 @@ def check() -> list[Finding]:
     # Caps the files set for themselves.
     handoff = ROOT / "docs" / "plainsight_handoff.md"
     if handoff.is_file():
-        handoff_text = handoff.read_text(encoding="utf-8")
+        handoff_text = _read(handoff)
         findings.extend(handoff_tense_findings(handoff_text))
         n = len(handoff_text.splitlines())
         if n > HANDOFF_MAX_LINES:
@@ -418,7 +463,7 @@ def check() -> list[Finding]:
 
     worklog = ROOT / "docs" / "plainsight_worklog.md"
     if worklog.is_file():
-        entries = re.findall(r"^## \d{4}-\d{2}-\d{2}", worklog.read_text(encoding="utf-8"), re.M)
+        entries = re.findall(r"^## \d{4}-\d{2}-\d{2}", _read(worklog), re.M)
         if len(entries) > WORKLOG_MAX_LIVE_ENTRIES:
             findings.append(
                 Finding(
@@ -443,8 +488,7 @@ def check() -> list[Finding]:
     # Inventory reconcile, both directions. One direction finds half the drift.
     makefile = ROOT / "Makefile"
     if makefile.is_file():
-        mk = makefile.read_text(encoding="utf-8")
-        called = set(re.findall(r"python tools/(\w+\.py)", mk))
+        called = gate_inventory(_read(makefile))
         present = {p.name for p in (ROOT / "tools").glob("*.py")}
         for name in sorted(present - called):
             findings.append(
@@ -479,6 +523,7 @@ def self_test() -> int:
     ``d803213`` that carried neither word, so the test also records the reach
     limit.
     """
+    global ROOT
     planted = (
         "| `spec/layer-model.yaml` | **Written, untracked.** 2,280 lines. |",
         "**Wave:** 0 committed, and the first build artifacts exist uncommitted.",
@@ -551,6 +596,45 @@ def self_test() -> int:
     else:
         failures += 1
         print(f"  PASSED   a text PyYAML loads and the repeat check cannot read  (expected one UNCHECKED, got {len(got)})")
+    # Every tracked Markdown file is in the governed set, so a tree whose prose no glob reaches is refused here
+    # rather than found by a reader (the audit of 2026-11-26, C2-08).
+    outside = sorted(set(tracked_files("*.md")) - reach)
+    if outside:
+        failures += 1
+        print(f"  PASSED   tracked Markdown no glob reaches: {', '.join(outside)}")
+    else:
+        print("  ok       every tracked Markdown file is governed prose")
+    # A tool a Makefile comment names, and no target runs, is not in the inventory (C2-07).
+    inventory = gate_inventory("# python tools/a.py\nt:\n\tpython tools/b.py  # python tools/c.py\n")
+    if inventory == {"b.py"}:
+        print("  refused  a tool named only in a Makefile comment, as in no gate")
+    else:
+        failures += 1
+        print(f"  PASSED   a tool named only in a Makefile comment  (expected the inventory b.py alone, got {sorted(inventory)})")
+    # A governed file that is not UTF-8 ends the gate as HYGIENE_TREE_UNREADABLE, exit 2, naming the file, and not
+    # in a traceback (C2-05). The gate runs through main() over a scratch tree holding one such file.
+    import contextlib
+    import io
+    import tempfile
+
+    shipped_root, err = ROOT, io.StringIO()
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            ROOT = Path(scratch)
+            (ROOT / "docs").mkdir()
+            (ROOT / "docs" / "x.md").write_bytes(b"one line\n\xff\n")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = main(["--quiet"])
+    except Exception as exc:  # noqa: BLE001 - a crash is this row failing, and is named
+        rc = f"{type(exc).__name__}"
+    finally:
+        ROOT = shipped_root
+    said = err.getvalue()
+    if rc == 2 and "REFUSED HYGIENE_TREE_UNREADABLE" in said and "docs/x.md is not UTF-8" in said and "moves:" in said:
+        print("  refused  a governed file that is not UTF-8, exit 2, naming it")
+    else:
+        failures += 1
+        print(f"  PASSED   a governed file that is not UTF-8  (expected exit 2 naming docs/x.md, got {rc})")
     if failures:
         print(
             f"validate_hygiene --self-test: {failures} case(s) were not refused as claimed. A gate "
@@ -562,7 +646,8 @@ def self_test() -> int:
         f"validate_hygiene --self-test ok: {len(planted)} deliberate breaks, {len(planted)} refused, "
         "and one clean sample passed; one planted em dash refused with its rule named; four keys written "
         "twice refused at their lines, and one key in two mappings and a merge key passed; a text the repeat "
-        "check cannot read refused; the voice check reaches the Markdown beside the code"
+        "check cannot read refused; the voice check reaches the Markdown beside the code and every tracked Markdown "
+        "file; a tool named only in a Makefile comment is in no gate; a governed file that is not UTF-8 exits 2"
     )
     return 0
 
@@ -582,13 +667,13 @@ def main(argv: list[str]) -> int:
         try:
             return self_test()
         except Unreadable as exc:
-            print(f"REFUSED HYGIENE_TREE_UNREADABLE\n  what: {exc}", file=sys.stderr)
+            print(f"REFUSED HYGIENE_TREE_UNREADABLE\n  what:  {exc}\n  moves: {UNREADABLE_MOVES}", file=sys.stderr)
             return 2
 
     try:
         findings = check()
     except (FileNotFoundError, Unreadable) as exc:
-        print(f"REFUSED HYGIENE_TREE_UNREADABLE\n  what: {exc}", file=sys.stderr)
+        print(f"REFUSED HYGIENE_TREE_UNREADABLE\n  what:  {exc}\n  moves: {UNREADABLE_MOVES}", file=sys.stderr)
         return 2
 
     if gate_log:

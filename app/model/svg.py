@@ -28,10 +28,18 @@ and an excluded candidate are struck through in place, never removed.
 Every element that stands for a node or an edge carries its uuid in data-node
 or data-edge and the event its lineage starts from in data-lineage, so the
 Lineage Drawer can walk it. Ids are uuids; no URL is written into the SVG.
+
+Every text and attribute value passes through _legal before it is escaped: a
+code point XML 1.0 forbids (a C0 control other than tab, newline and return, a
+lone surrogate, U+FFFE or U+FFFF) is drawn as U+FFFD, so analyst prose holding
+one cannot make the document ill-formed and the page refuse every web that
+reaches it. The replacement is visible, and the INSPECTOR keeps the stored text
+(the audit of 2026-11-26, C5-01).
 """
 
 from __future__ import annotations
 
+import re
 from xml.sax.saxutils import escape, quoteattr
 
 from app.model import layout as layout_mod
@@ -55,8 +63,20 @@ PAINT_ORDER = ("edges", "nodes", "labels")
 VOUCH_MARK = "▨"
 
 
+#: Code points XML 1.0 does not admit in a document, drawn as U+FFFD by _legal.
+_ILLEGAL_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _legal(text: str) -> str:
+    return _ILLEGAL_XML.sub("\ufffd", text)
+
+
+def _esc(text: str) -> str:
+    return escape(_legal(text))
+
+
 def _attrs(pairs: dict) -> str:
-    return "".join(f" {k}={quoteattr(str(v))}" for k, v in pairs.items())
+    return "".join(f" {k}={quoteattr(_legal(str(v)))}" for k, v in pairs.items())
 
 
 def _fit(text: str) -> str:
@@ -156,7 +176,7 @@ def _node(n: dict, x: int, y: int, h: int, order: int, focus: str) -> str:
             attrs["font-style"] = "italic"
         if "struck" in cls:
             attrs["text-decoration"] = "line-through"
-        parts.append(f"<text{_attrs(attrs)}>{escape(text)}</text>")
+        parts.append(f"<text{_attrs(attrs)}>{_esc(text)}</text>")
         ty += layout_mod.LINE_H
     parts.append("</g>")
     return "".join(parts)
@@ -201,7 +221,7 @@ def _edges(edges: list[dict], pos: dict) -> tuple[list[str], list[str]]:
                 "data-edge": e["edge_id"],
                 "data-lineage": e["event_id"],
             }
-            parts.append(f"<text{_attrs(label)}>{escape(e['text'])}</text>")
+            parts.append(f"<text{_attrs(label)}>{_esc(e['text'])}</text>")
         parts.append("</g>")
         labels.append("".join(parts))
     return lines, labels
@@ -246,7 +266,7 @@ def render(web: Web, standalone: bool = True) -> str:
         x, y = placed["cards"][c["sector"]]
         g = {"class": "node k-card", "data-sector": c["sector"], "transform": f"translate({x} {y})"}
         box = {"class": "box", "x": -layout_mod.NODE_W // 2, "y": -20, "width": layout_mod.NODE_W, "height": 40}
-        node_parts.append(f"<g{_attrs(g)}><rect{_attrs(box)}/><text class=\"line\" x=\"{-layout_mod.NODE_W // 2 + 14}\" y=\"4\">{escape(c['text'])}</text></g>")
+        node_parts.append(f"<g{_attrs(g)}><rect{_attrs(box)}/><text class=\"line\" x=\"{-layout_mod.NODE_W // 2 + 14}\" y=\"4\">{_esc(c['text'])}</text></g>")
     layers = {"edges": edge_lines, "nodes": node_parts, "labels": edge_labels}
     for name in PAINT_ORDER:
         parts.append(f'<g class="{name}">')

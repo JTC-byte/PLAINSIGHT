@@ -6,9 +6,11 @@ mechanism on the corpus, never the correctness of an identity (design gate 3).""
 from __future__ import annotations
 
 import uuid
+import xml.etree.ElementTree as ET
 
 from app import config
 from app.http import acts, routes
+from app.model import svg
 from app.store import door, ingest
 from app.store.project import Projector, selector_node_id
 from app.tests.helpers import CASE, eid_of, files_digest
@@ -355,6 +357,61 @@ def test_exclude_notes_and_closed_body(ctx):
     check_exclude_notes_and_closed_body(ctx)
 
 
+# -- prose XML forbids still draws the web; a lone surrogate is refused (the audit of 2026-11-26) -----
+
+
+def check_prose_xml_forbids_keeps_the_web_drawn(ctx):
+    c = _client(ctx)
+    r = c.send("POST", ACTS, {"act": "EXCLUDE", "target": REFERENCED_THIRD, "basis": "x\u000by", "based_on": [HANDLE_CLAIM]})
+    assert r.status == 201, r.body
+    drawn = []
+    for focus in (REFERENCED_THIRD, FOCUS):
+        r = c.get(f"{API}/web.svg?focus={focus}&hops=2")
+        assert r.status == 200, r.body
+        try:
+            root = ET.fromstring(r.body)
+        except ET.ParseError as e:
+            raise AssertionError(f"web.svg at {focus} is not well-formed, so the page refuses the whole web: {e}") from None
+        drawn += ["".join(t.itertext()) for t in root.iter() if t.tag.rsplit("}", 1)[-1] == "text"]
+    assert any("x\ufffdy" in t for t in drawn), "the basis is not drawn with U+FFFD in place of the control character"
+
+
+def break_xml_legal_removed(ctx):
+    ctx.mp.setattr(svg, "_legal", lambda text: text)
+
+
+def test_prose_xml_forbids_keeps_the_web_drawn(ctx):
+    check_prose_xml_forbids_keeps_the_web_drawn(ctx)
+
+
+def check_lone_surrogate_refused_before_the_door(ctx):
+    c = _client(ctx)
+    before = files_digest(c.root)
+    for body in (
+        {"act": "NOTE", "target": HANDLE_CLAIM, "text": "\ud800"},
+        {"act": "EXCLUDE", "target": REFERENCED_THIRD, "basis": "x\udfffy", "based_on": [HANDLE_CLAIM]},
+    ):
+        r = c.send("POST", ACTS, body)
+        assert r.status == 400 and r.json()["refused"] == "BODY_REFUSED", (r.status, r.body)
+    assert files_digest(c.root) == before, "a refused body wrote to the store"
+    r = c.send("POST", ACTS, {"act": "NOTE", "target": HANDLE_CLAIM, "text": "a paired \U0001f600 lands"})
+    assert r.status == 201, r.body
+
+
+def break_surrogate_check_removed(ctx):
+    def before_the_fix(body, key):
+        value = body.get(key)
+        if not isinstance(value, str) or not value.strip() or len(value) > acts.TEXT_MAX:
+            raise acts.Refusal("BODY_REFUSED", f"route: acts, field {key}")
+        return value.strip()
+
+    ctx.mp.setattr(acts, "_text", before_the_fix)
+
+
+def test_lone_surrogate_refused_before_the_door(ctx):
+    check_lone_surrogate_refused_before_the_door(ctx)
+
+
 CONTROLS = [
     ("the LOCAL_ACTS flag ignored", check_local_acts_refuse_until_decided, break_local_acts_flag_ignored),
     ("the model's validator removed, a prose in_course_of", check_prose_in_a_closed_field_lands_nothing, break_validator_removed),
@@ -365,6 +422,8 @@ CONTROLS = [
     ("the ignore reason rule removed", check_ignore_reason_rule, break_ignore_rule_removed),
     ("the already-promoted check removed", check_promote_item_to_entity, break_promoted_check_removed),
     ("the closed-key check removed", check_exclude_notes_and_closed_body, break_closed_keys_removed),
+    ("the SVG writer's XML-legal mapping removed", check_prose_xml_forbids_keeps_the_web_drawn, break_xml_legal_removed),
+    ("the lone-surrogate check removed", check_lone_surrogate_refused_before_the_door, break_surrogate_check_removed),
     ("the door's held-case rule removed", check_act_refused_on_a_case_closed_to_writes, break_held_case_rule_removed),
     ("the write routes' held-case rule removed", check_workspace_put_refused_on_a_case_closed_to_writes, break_write_route_rule_removed),
 ]

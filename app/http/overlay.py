@@ -17,22 +17,28 @@ which this reader enforces rather than trusts:
 - an email names only a reserved domain (example.com, example.org or
   example.net, RFC 2606) or a masked one;
 - a run of digits long enough to be a phone number (seven characters or more,
-  separators included) must hold a 555-0100 to 555-0199 number, the range
-  reserved for fiction, so a date in a note is refused the same way;
+  joined by up to two of any character that is not a letter, digit or line
+  break) must hold a 555-0100 to 555-0199 number, the range reserved for
+  fiction, and nothing beside it that is itself such a run once each fictional
+  number and its area code are taken out, so a date in a note is refused the
+  same way and a real number cannot ride beside a fictional one;
 - the subject's display name is the only addition, and it is a label: it carries
   no claim, no link and no review state;
 - a handle is never the subject's first and last name joined plainly, which is
   how a real account is often named;
 - a case pack, when present, answers every API request for one fictional case;
   in its every string an email names only a reserved domain, and a phone number
-  holds a 555-01xx number when it is written in the North American shape, led
-  by a plus sign, or as a bare run of ten or eleven digits; no string holds a
-  link, no key is a coordinate key, and the file stays under a size cap;
+  holds a 555-01xx number, and nothing beside it as above, when it is written
+  in the North American shape, led by a plus sign, or as a bare run of ten or
+  eleven digits; no string holds a link, no key is a coordinate key, and the
+  file is a regular file read once, never past a size cap;
 - presentation is marked, the default, where the page labels the person as
   invented, or live, where the page drops its own test and placeholder labels
   for a presenter's screen. The rules above hold either way.
 
-A refusal names the rule and the move, and never echoes a value.
+A refusal names the rule and the move, and never echoes a value. The digit,
+size and email rules were tightened by the audit of 2026-11-26 (C5-04, C5-06,
+C5-07).
 
 What the reader does not read, so that a pass is not taken for more than it is.
 A name or a handle cannot be told from a real person's, so the author of the
@@ -43,7 +49,9 @@ three above, or written as a JSON number, is not read.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from pathlib import Path
 
 from app.store import db
@@ -53,16 +61,25 @@ SUBJECT_KEYS = {"name"}
 PLACEHOLDER = re.compile(r"^<synthetic-[a-z0-9-]+>$")
 RESERVED = ("example.com", "example.org", "example.net")
 EMAIL_DOMAIN = re.compile(r"@([^\s@]+)")
-DIGIT_RUN = re.compile(r"\d[\d\s().-]{5,}\d")
-FICTION_PHONE = re.compile(r"555[-. ]?01\d\d")
+# Up to two of any character that is not a letter, a digit or a line break join one digit to the next,
+# so an underscore, a slash, an en dash or a middle dot cannot split a number into short runs.
+DIGIT_RUN = re.compile(r"\d(?:(?:[^\w\n]|_){0,2}\d)+")
+# The run as the reader read it at 5c6f8f6, joined by any number of spaces, line breaks, dots, hyphens and
+# parentheses, read as well, so that no value the old rule refused is admitted (the second read of 2026-11-27, M1).
+DIGIT_RUN_BEFORE = re.compile(r"\d[\d\s().-]{5,}\d")
+DIGIT_RUN_MIN = 7
+# A fictional number, its 555 and 01xx joined by any one character DIGIT_RUN joins by, or by none.
+FICTION_PHONE = re.compile(r"555(?:[^\w\n]|_)?01\d\d")
 MAX_TEXT = 200
 HANDLE = re.compile(r"^<synthetic-handle-[a-z0-9-]+>$")
 PRESENTATIONS = ("marked", "live")
 CASE_KEYS = {"responses", "labels"}
 CASE_KEY_PREFIX = "/api/cases"
 MAX_FILE_BYTES = 12_000_000
-# An email in a case pack ends in a letter TLD, so a version stamp such as tool@0.1.0 is not one.
-CASE_EMAIL = re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[A-Za-z]{2,})(?![\w-])")
+# An email in a case pack ends in a letter TLD, so a version stamp such as tool@0.1.0 is not one. The
+# local part is bounded at 64 characters, its RFC 5321 limit, so a long run of word characters costs a
+# linear scan and not a quadratic one (C5-07).
+CASE_EMAIL = re.compile(r"[\w.+-]{1,64}@((?:[\w-]+\.)+[A-Za-z]{2,})(?![\w-])")
 PHONE_SHAPE = re.compile(r"(?<![\w-])(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?![\w-])")
 # A number led by a plus sign, in any country's grouping, and a bare run of ten or eleven digits. A time
 # zone offset is too short to be the first, and a digit run inside an id, a hash or a timestamp is not the second.
@@ -90,14 +107,24 @@ def _plain_name(handle: str, name: str) -> bool:
     return handle.lower().lstrip("@") in joined
 
 
+def _beyond_fiction(run: str) -> bool:
+    """True when `run` holds no 555-01xx number, or when a piece of it between the fictional
+    numbers holds DIGIT_RUN_MIN digits or more. Only the bare 555-01xx is taken out, so an
+    area code is counted with the digits beside it and cannot carry a real number's tail."""
+    if not FICTION_PHONE.search(run):
+        return True
+    return any(sum(ch.isdigit() for ch in piece) >= DIGIT_RUN_MIN for piece in FICTION_PHONE.split(run))
+
+
 def _fictional(text: str, where: str) -> None:
     for m in EMAIL_DOMAIN.finditer(text):
         domain = m.group(1).lower().rstrip(".,;:")
         if domain not in RESERVED and not any(ch in domain for ch in "•*"):
             raise ValueError(f"{where} names an email domain that is not reserved: use example.com, example.org or example.net, or mask it")
-    for m in DIGIT_RUN.finditer(text):
-        if not FICTION_PHONE.search(m.group(0)):
-            raise ValueError(f"{where} holds a number that is not in the 555-0100 to 555-0199 range reserved for fiction")
+    for run in (DIGIT_RUN, DIGIT_RUN_BEFORE):
+        for m in run.finditer(text):
+            if len(m.group(0)) >= DIGIT_RUN_MIN and _beyond_fiction(m.group(0)):
+                raise ValueError(f"{where} holds a number that is not in the 555-0100 to 555-0199 range reserved for fiction")
 
 
 def _case_text(text: str, where: str) -> None:
@@ -106,7 +133,7 @@ def _case_text(text: str, where: str) -> None:
             raise ValueError(f"{where} names an email domain that is not reserved: use example.com, example.org or example.net")
     for shape in (PHONE_SHAPE, PLUS_RUN, BARE_RUN):
         for m in shape.finditer(text):
-            if not FICTION_PHONE.search(m.group(0)):
+            if _beyond_fiction(m.group(0)):
                 raise ValueError(f"{where} holds a phone number outside the 555-0100 to 555-0199 range reserved for fiction")
     if LINK.search(text):
         raise ValueError(f"{where} holds a link; the case pack is display only and links to nothing")
@@ -139,20 +166,31 @@ def _text(value, where: str) -> str:
 
 def read_overlay(path, store_root) -> bytes:
     """The overlay as canonical JSON bytes, or ValueError naming what was refused."""
-    p = Path(path).resolve()
+    try:
+        p = Path(path).resolve()
+        regular = stat.S_ISREG(os.stat(p).st_mode)
+    except OSError as exc:
+        raise ValueError(f"the overlay file could not be read ({type(exc).__name__}); check the path and that the file can be opened") from None
+    if not regular:
+        raise ValueError("the overlay is not a regular file; give the path of the overlay's JSON file, not a pipe or a device")
     if db.in_git_working_tree(p.parent):
         raise ValueError("the overlay file is inside a git working tree; keep it outside every one, this repository's or another's")
     if _inside(p, Path(store_root).resolve()):
         raise ValueError("the overlay file is inside the store root; the store holds only what passed the door")
+    # One open: the handle is checked again, so a path swapped for a pipe after the stat above is refused,
+    # and no more than the cap and one byte is ever read, whatever the file reports as its size (C5-06).
     try:
-        too_big = p.stat().st_size > MAX_FILE_BYTES
-    except OSError:
-        too_big = False
-    if too_big:
+        with open(p, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                raise ValueError("the overlay is not a regular file; give the path of the overlay's JSON file, not a pipe or a device")
+            raw = fh.read(MAX_FILE_BYTES + 1)
+    except OSError as exc:
+        raise ValueError(f"the overlay file could not be read ({type(exc).__name__}); check the path and that the file can be opened") from None
+    if len(raw) > MAX_FILE_BYTES:
         raise ValueError(f"the overlay file is larger than {MAX_FILE_BYTES} bytes; a case pack stays under that cap")
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
         raise ValueError(f"the overlay file could not be read as JSON ({type(exc).__name__})") from None
     if not isinstance(data, dict) or not set(data) <= KEYS or not isinstance(data.get("values"), dict) or not data["values"]:
         raise ValueError("the overlay must be an object with values, and may carry only case, label, note, presentation, subject and values")

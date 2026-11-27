@@ -35,6 +35,10 @@ verify_shred, the receipt) and refuses at its first step:
      carries no dated row (SWEEP_REFUSED_POLICY_UNRATIFIED), and refused after
      both because this draft holds no shred (SWEEP_REFUSED_SHRED_NOT_BUILT).
 
+Today step 1 refuses every due case, so a run reports only
+SWEEP_REFUSED_FINDING_CHECK_PENDING; step 2's codes are reached once the
+finding check stops refusing, and the tests reach them by direct call.
+
 Steps 3 and 4, verify_shred and the receipt, are never reached: no shred runs,
 so there is nothing to verify and nothing to receipt.
 

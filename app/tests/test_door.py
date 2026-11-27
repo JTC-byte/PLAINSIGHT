@@ -3,6 +3,7 @@ the correctness of an identity or of collection (CLAUDE.md design gate 3)."""
 
 from __future__ import annotations
 
+import json
 import pathlib
 import shutil
 import uuid
@@ -159,6 +160,101 @@ def break_source_rule_open(ctx):
 
 def test_source_rule(ctx):
     check_source_rule(ctx)
+
+
+# -- the CLI parses the bytes it checked; a deep line is refused (the audit of 2026-11-26) ------
+
+
+def check_ingest_parses_the_bytes_it_checked(ctx):
+    """A writer between the source check and the parse reaches nothing: the corpus
+    is read once, and the rows ingested are the bytes the check hashed."""
+    corpus = pathlib.Path(CORPUS).resolve()
+    real_read_bytes = pathlib.Path.read_bytes
+    seen = []
+
+    def racing_read_bytes(self):
+        data = real_read_bytes(self)
+        if self.resolve() == corpus:
+            seen.append(1)
+            if len(seen) > 1:
+                return data + b"{not json, written after the check}\n"
+        return data
+
+    s = ctx.store()
+    with ctx.mp.context() as m:
+        m.setattr(pathlib.Path, "read_bytes", racing_read_bytes)
+        try:
+            result = ingest.ingest_path(s, CORPUS)
+        except Refusal as r:
+            raise AssertionError(f"the parse read bytes the check never saw: {r.code}") from None
+    assert result.landed > 0, result
+    assert len(seen) == 1, f"the corpus was read {len(seen)} times"
+
+
+def break_second_read_restored(ctx):
+    def ingest_path_before_the_fix(store, path, humans=None):
+        source = door.check_source(path, store.environment)
+        rows = door.read_rows(path)
+        return ingest.ingest_batch(store, rows, humans, source=source)
+
+    ctx.mp.setattr(ingest, "ingest_path", ingest_path_before_the_fix)
+
+
+def test_ingest_parses_the_bytes_it_checked(ctx):
+    check_ingest_parses_the_bytes_it_checked(ctx)
+
+
+def check_bytes_not_head_refused(ctx):
+    """On LOCAL the bytes hashed must be HEAD's blob, even when git's own diff, run on
+    the file as it then stood, saw no change."""
+    corpus = pathlib.Path(CORPUS).resolve()
+    real_read_bytes = pathlib.Path.read_bytes
+
+    def changed_read(self):
+        data = real_read_bytes(self)
+        return data + b"\n" if self.resolve() == corpus else data
+
+    with ctx.mp.context() as m:
+        m.setattr(pathlib.Path, "read_bytes", changed_read)
+        r = refusal_of(door.check_source, CORPUS, "LOCAL")
+        assert r is not None and r.code == "STORE_LOCAL_SYNTHETIC_ONLY", "bytes that are not HEAD's blob passed the source check"
+    assert door.check_source(CORPUS, "LOCAL").checked
+
+
+def break_head_bytes_unchecked(ctx):
+    ctx.mp.setattr(door, "git_bytes_are_head", lambda rel, data: True)
+
+
+def test_bytes_not_head_refused(ctx):
+    check_bytes_not_head_refused(ctx)
+
+
+def check_deep_line_refused_as_not_json(ctx):
+    deep = ctx.tmp / "deep.jsonl"
+    deep.write_bytes(b"[" * 50000 + b"\n")
+    try:
+        r = refusal_of(door.read_rows, deep)
+    except RecursionError:
+        raise AssertionError("a deep line escaped the door as a RecursionError") from None
+    assert r is not None and r.code == "ROW_SHAPE_INVALID", r
+
+
+def break_recursion_not_caught(ctx):
+    def parse_rows_before_the_fix(data):
+        out = []
+        for n, line in enumerate(data.decode("utf-8").splitlines(), 1):
+            if line.strip():
+                try:
+                    out.append((n, json.loads(line)))
+                except ValueError:
+                    raise Refusal("ROW_SHAPE_INVALID", f"line={n}: not JSON") from None
+        return out
+
+    ctx.mp.setattr(door, "parse_rows", parse_rows_before_the_fix)
+
+
+def test_deep_line_refused_as_not_json(ctx):
+    check_deep_line_refused_as_not_json(ctx)
 
 
 # -- freshness ----------------------------------------------------------------------
@@ -892,6 +988,9 @@ CONTROLS = [
     ("validation removed: the bad 30th writes", check_bad_30th_leaves_files_identical, break_validation_removed),
     ("changed bytes read as held", check_reingest_noop_and_conflict, break_conflict_reads_as_held),
     ("source rule opened", check_source_rule, break_source_rule_open),
+    ("the CLI reads the file a second time to parse it", check_ingest_parses_the_bytes_it_checked, break_second_read_restored),
+    ("the hashed bytes not compared with HEAD's blob", check_bytes_not_head_refused, break_head_bytes_unchecked),
+    ("RecursionError not caught at the row parse", check_deep_line_refused_as_not_json, break_recursion_not_caught),
     ("freshness check skipped", check_stale_artifacts_refused, break_freshness_skipped),
     ("case check removed", check_case_mismatch, break_case_check_removed),
     ("value shape accepts anything", check_synthetic_value_shape, break_shape_accepts_anything),

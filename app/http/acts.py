@@ -161,6 +161,16 @@ def _text(body: dict, key: str) -> str:
     value = body.get(key)
     if not isinstance(value, str) or not value.strip() or len(value) > TEXT_MAX:
         raise Refusal("BODY_REFUSED", f"route: acts, field {key} is a string of 1 to {TEXT_MAX} characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate passes json and would fail at the envelope's canonical form, after the
+        # door's first check, as a fault; it is refused here instead (the audit of 2026-11-26, C5-03).
+        raise Refusal(
+            "BODY_REFUSED",
+            f"route: acts, field {key} holds a lone surrogate, which UTF-8 cannot carry; "
+            "send the text as characters, or pair the surrogate escape",
+        ) from None
     return value.strip()
 
 

@@ -100,8 +100,9 @@ jobs:
       # prints as little of the fixtures as pytest allows; the corpus it reads is
       # synthetic and holds placeholders only. Every store lives under a temporary
       # directory, and the only listener and the only connections are on
-      # 127.0.0.1. The kernel gate below runs the same command again.
-      # Twelve showcase checks and their controls run JavaScript under node, and
+      # 127.0.0.1. The kernel gate below runs the same command again, with
+      # PLAINSIGHT_REQUIRE_NODE=1 set by its app-tests entry since 2026-11-27.
+      # Thirteen showcase checks and their controls run JavaScript under node, and
       # without node they skip while pytest exits 0. The step before the tests
       # fails the job when node is absent, and PLAINSIGHT_REQUIRE_NODE turns
       # each of those skips into a failure in this step (amendment 9.31).

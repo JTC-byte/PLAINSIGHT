@@ -679,7 +679,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_body(self):
         """The body as JSON, read once every write rule has admitted the request. A Content-Length sent on two
-        lines is read as one value, which is no length."""
+        lines is read as one value, which is no length. A body nested deeper than the parser recurses is refused
+        as not JSON: Python 3.12 and 3.13 on Windows, whose C recursion limit is 3,000, raise RecursionError for
+        some 3,000 brackets, well inside MAX_BODY, and the server answered SERVER_FAULT (the audit of 2026-11-26,
+        C5-02)."""
         length = self._header_value("Content-Length")
         if not routes.ascii_digits(length, 5) or int(length) > MAX_BODY:
             raise Refusal("BODY_REFUSED", "a body needs one Content-Length header of at most 8192 bytes")
@@ -687,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(length))
         try:
             return json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
             raise Refusal("BODY_REFUSED", "the body is not JSON") from None
 
     def _discard_unread_body(self) -> None:

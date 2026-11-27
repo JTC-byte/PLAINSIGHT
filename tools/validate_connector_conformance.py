@@ -1209,6 +1209,28 @@ def self_test(quiet: bool = False) -> int:
             show(ok, label, f"  ({code}{', ' + inner if inner else ''})" if ok
                  else f"  expected {code}{' naming ' + inner if inner else ''}, got "
                       f"{', '.join(sorted({f.code for f in got})) or 'nothing'}")
+
+        # The gate's own entry over a clean copy and a planted one. Every row above
+        # grades through grade() here, so until the audit of 2026-11-26 (C2-02) a
+        # gate that dropped check_invoke or rung 4's findings from its exit code
+        # passed this self-test whole. The run is silenced and records no telemetry.
+        global gate_log
+        held_log, gate_log = gate_log, None
+        try:
+            codes = {}
+            for name, plant in (("run-clean", None), ("run-planted", _plant_uncalled_dispatch)):
+                cdir = fresh(name)
+                if plant:
+                    plant(cdir)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    codes[name] = run([cdir], quiet=True)
+        finally:
+            gate_log = held_log
+        ok = codes == {"run-clean": 0, "run-planted": 1}
+        failures += 0 if ok else 1
+        show(ok, "the gate's own run() over a clean copy and an uncalled dispatch",
+             "  (exit 0, then exit 1)" if ok else
+             f"  expected exit 0 then exit 1, got {codes['run-clean']} then {codes['run-planted']}")
     if failures:
         print(f"validate_connector_conformance --self-test: {failures} plant(s) not refused or baseline unclean",
               file=sys.stderr)

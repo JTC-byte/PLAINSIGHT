@@ -193,7 +193,9 @@ def test_pragmas_asserted(ctx):
 
 # -- only the retention sweep deletes from event_payload ------------------------------
 
-PAYLOAD_DELETE_RE = re.compile(r"DELETE\s+FROM\s+(?:\w+\.)?event_payload\b", re.IGNORECASE)
+# A table or schema name may be quoted as SQLite allows, with double quotes, backticks or brackets (the
+# audit of 2026-11-26, C1-05). A statement built from pieces at run time is a limit of this scan.
+PAYLOAD_DELETE_RE = re.compile(r"DELETE\s+FROM\s+(?:[\"`\[]?\w+[\"`\]]?\.)?[\"`\[]?event_payload\b", re.IGNORECASE)
 
 
 def payload_deleters(roots) -> list[str]:
@@ -216,6 +218,15 @@ def break_a_module_that_deletes(ctx):
     root = ctx.tmp / "planted"
     root.mkdir()
     (root / "sweeper.py").write_text('SQL = "DELETE FROM event_payload WHERE 1"\n', encoding="utf-8")
+    ctx.extra_roots.append(root)
+
+
+def break_a_module_that_deletes_quoted(ctx):
+    root = ctx.tmp / "planted-quoted"
+    root.mkdir()
+    (root / "sweeper.py").write_text(
+        "SQL = 'DELETE FROM \"event_payload\" WHERE 1'\nALT = 'DELETE FROM main.[event_payload]'\n", encoding="utf-8"
+    )
     ctx.extra_roots.append(root)
 
 
@@ -622,6 +633,7 @@ CONTROLS = [
     ("foreign_keys off", check_payload_delete_cascades, break_foreign_keys_off),
     ("pragma assertion removed", check_pragmas_asserted, break_pragma_assertion_removed),
     ("a planted module deletes from event_payload", check_no_payload_delete_in_app, break_a_module_that_deletes),
+    ("a planted module deletes from a quoted event_payload", check_no_payload_delete_in_app, break_a_module_that_deletes_quoted),
     ("uuid4 selector node ids", check_rebuild_identical, break_uuid4_node_ids),
     ("verify compares nothing", check_planted_difference_detected, break_verify_compares_nothing),
     ("verify compares working state", check_verify_ignores_working_state, break_verify_compares_working_state),

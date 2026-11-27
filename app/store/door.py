@@ -23,6 +23,7 @@ codes, never a value.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import subprocess
@@ -110,6 +111,20 @@ def git_unmodified(rel: str) -> bool:
     return _git(["diff", "--quiet", "HEAD", "--", rel]) == 0
 
 
+def git_bytes_are_head(rel: str, data: bytes) -> bool:
+    """True when `data`, read once and hashed, is the blob HEAD holds at `rel`.
+
+    git hash-object applies the path's attributes, so a checkout's line endings
+    do not read as a change. This binds the bytes the door parses to HEAD; the
+    diff above binds only the file as it stood when git read it (the audit of
+    2026-11-26, C5-05)."""
+    blob = subprocess.run(
+        ["git", "hash-object", "--path", rel, "--stdin"], cwd=config.REPO_ROOT, input=data, capture_output=True
+    )
+    head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"HEAD:{rel}"], cwd=config.REPO_ROOT, capture_output=True)
+    return blob.returncode == 0 and head.returncode == 0 and blob.stdout.strip() == head.stdout.strip()
+
+
 def relative_source(path) -> str | None:
     """The repository-relative POSIX path of `path`, or None when it is outside the repository."""
     resolved = Path(path).resolve()
@@ -126,6 +141,14 @@ def is_allowed_source(rel: str | None) -> bool:
 
 def check_source(path, environment: str | None = None) -> SourceRecord:
     """Step 1. On LOCAL: allowlisted, tracked and unmodified, or STORE_LOCAL_SYNTHETIC_ONLY."""
+    return read_source(path, environment)[0]
+
+
+def read_source(path, environment: str | None = None) -> tuple[SourceRecord, bytes]:
+    """check_source, and the one read of the file it checked. The CLI parses these
+    bytes, so the rows ingested are the bytes hashed into the registry and, on
+    LOCAL, the bytes HEAD holds, and a writer between the check and a second read
+    reaches nothing (the audit of 2026-11-26, C5-05)."""
     environment = environment or config.environment()
     rel = relative_source(path)
     try:
@@ -139,9 +162,9 @@ def check_source(path, environment: str | None = None) -> SourceRecord:
             raise Refusal("STORE_LOCAL_SYNTHETIC_ONLY", "source: the path is not in SYNTHETIC_SOURCES")
         if not git_tracked(rel):
             raise Refusal("STORE_LOCAL_SYNTHETIC_ONLY", "source: the file is not tracked by git")
-        if not git_unmodified(rel):
+        if not git_unmodified(rel) or not git_bytes_are_head(rel, data):
             raise Refusal("STORE_LOCAL_SYNTHETIC_ONLY", "source: the file differs from HEAD")
-    return SourceRecord(path=rel, sha256=digest, synthetic=allowed, checked=True)
+    return SourceRecord(path=rel, sha256=digest, synthetic=allowed, checked=True), data
 
 
 # ---------------------------------------------------------------------------
@@ -171,16 +194,22 @@ def check_fresh() -> None:
 
 def read_rows(path) -> list[tuple[int, object]]:
     """(line number, parsed object) for each non-blank line, or ROW_SHAPE_INVALID."""
+    return parse_rows(Path(path).read_bytes())
+
+
+def parse_rows(data: bytes) -> list[tuple[int, object]]:
+    """read_rows over bytes already read. Lines split as a text-mode read splits
+    them. A line nested deeper than json can parse is refused as not JSON rather
+    than escaping as a RecursionError (the audit of 2026-11-26, C5-02)."""
     out = []
-    with open(path, "r", encoding="utf-8") as fh:
-        for n, line in enumerate(fh, 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                out.append((n, json.loads(line)))
-            except ValueError:
-                raise Refusal("ROW_SHAPE_INVALID", f"line={n}: not JSON") from None
+    for n, line in enumerate(io.StringIO(data.decode("utf-8"), newline=None), 1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append((n, json.loads(line)))
+        except (ValueError, RecursionError):
+            raise Refusal("ROW_SHAPE_INVALID", f"line={n}: not JSON") from None
     return out
 
 

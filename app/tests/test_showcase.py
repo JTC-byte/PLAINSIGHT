@@ -18,8 +18,9 @@ Eleven properties, each with a control in CONTROLS:
   on PATH. Without node it is skipped, unless PLAINSIGHT_REQUIRE_NODE=1, which
   CI sets and under which it fails;
 - the first-load guard is wired: the page loads app/showcase/boot.js, a classic
-  script, before the module, and app.js tells it that it started. This half is
-  read from the files and not run, because it needs a browser;
+  script, before the module, and app.js tells it that it started. That wiring
+  is read from the files; since the audit of 2026-11-26 the guard itself also
+  runs under node with stand-in browser globals, in five cases;
 - the display overlay's reader, app/http/overlay.py, admits fictional stand-ins
   only, and refuses a file inside the store or any git working tree;
 - a case pack never reaches or names the store: under node, with a case pack
@@ -49,8 +50,10 @@ Eleven properties, each with a control in CONTROLS:
   them is read from the files;
 - the checks that run JavaScript fail rather than skip when node is absent and
   PLAINSIGHT_REQUIRE_NODE=1, and CI's workflow checks for node before the
-  application tests and sets that variable on them. A local run without node
-  still skips them.
+  application tests and sets that variable on them. Since the audit of
+  2026-11-26 the kernel gate's app-tests entry sets it as well, so make
+  validate-kernel fails without node. A plain pytest run without node still
+  skips them.
 """
 
 from __future__ import annotations
@@ -308,6 +311,87 @@ def test_first_load_guard_is_wired(ctx):
     check_first_load_guard_is_wired(ctx)
 
 
+#: Runs boot.js under stand-in browser globals, once per case, and prints what it did. The wiring check above
+#: reads boot.js as text, so until the audit of 2026-11-26 (C1-01) a guard that ignored the started event, or
+#: never listened for the module's error and never set its timer, passed it.
+BOOT_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+const source = readFileSync(new URL("./boot.js", import.meta.url), "utf-8");
+function load(nav, script) {
+  const listeners = {}, moduleListeners = {}, timers = [];
+  let reloads = 0;
+  const node = () => ({ children: [], className: "", textContent: "", attrs: {},
+    appendChild(c) { this.children.push(c); }, addEventListener() {},
+    setAttribute(k, v) { this.attrs[k] = v; } });
+  const tab = node(), page = node();
+  const module = { addEventListener(t, f) { (moduleListeners[t] ||= []).push(f); } };
+  const ids = { "app-module": module, tab, page };
+  const g = {
+    window: { addEventListener(t, f) { (listeners[t] ||= []).push(f); } },
+    document: { getElementById: (id) => ids[id] || null, createElement: () => node() },
+    performance: { getEntriesByType: () => [{ type: nav }] },
+    location: { reload() { reloads += 1; } },
+    setTimeout(f, ms) { timers.push(f); },
+  };
+  vm.runInNewContext(source, g);
+  for (const step of script) {
+    if (step === "started") (listeners["plainsight:started"] || []).forEach((f) => f());
+    if (step === "error") (moduleListeners["error"] || []).forEach((f) => f());
+    if (step === "timer") timers.forEach((f) => f());
+  }
+  const panel = tab.children.some((c) => c.className === "boot-card");
+  return { reloads, panel };
+}
+console.log(JSON.stringify({
+  started: load("navigate", ["started", "error", "timer"]),
+  silent: load("navigate", ["timer"]),
+  error: load("navigate", ["error"]),
+  errorThenTimer: load("navigate", ["error", "timer"]),
+  second: load("reload", ["timer"]),
+}));
+"""
+
+
+def check_first_load_guard_runs(ctx):
+    got = run_node(ctx, "boot-harness", {"boot.js": page_files()["boot.js"], "harness.mjs": BOOT_HARNESS}, "the first-load guard")
+    assert got["started"] == {"reloads": 0, "panel": False}, f"a page that said it started was recovered anyway: {got['started']}"
+    assert got["silent"] == {"reloads": 1, "panel": False}, f"a page that never started was not reloaded once on the timer: {got['silent']}"
+    assert got["error"] == {"reloads": 1, "panel": False}, f"a module error alone was not answered with one reload: {got['error']}"
+    assert got["errorThenTimer"] == {"reloads": 1, "panel": False}, \
+        f"a module error and then the timer were not answered with one reload in all: {got['errorThenTimer']}"
+    assert got["second"] == {"reloads": 0, "panel": True}, f"a reload that still did not start did not draw the panel: {got['second']}"
+
+
+def _boot_without(*lines: str):
+    real = page_files()
+    for line in lines:
+        assert real["boot.js"].count(line) == 1, f"the control's anchor is not in boot.js once: {line!r}"
+        real["boot.js"] = real["boot.js"].replace(line, "")
+    return real
+
+
+def break_guard_ignores_started(ctx):
+    real = _boot_without('  window.addEventListener("plainsight:started", function () { started = true; });\n')
+    ctx.mp.setattr(sys.modules[__name__], "page_files", lambda: real)
+
+
+def break_guard_ignores_module_error(ctx):
+    """The module's error listener removed alone. The timer still recovers, so only the case of the error alone sees
+    it (the second read of 2026-11-27, S2)."""
+    real = _boot_without('  if (module) module.addEventListener("error", recover);\n')
+    ctx.mp.setattr(sys.modules[__name__], "page_files", lambda: real)
+
+
+def break_guard_sets_no_timer(ctx):
+    real = _boot_without("  setTimeout(recover, 15000);\n")
+    ctx.mp.setattr(sys.modules[__name__], "page_files", lambda: real)
+
+
+def test_first_load_guard_runs(ctx):
+    check_first_load_guard_runs(ctx)
+
+
 def overlay_module():
     from app.http import overlay
 
@@ -387,6 +471,264 @@ def check_overlay_is_fictional_by_construction(ctx):
         pass
     else:
         raise AssertionError("the overlay reader read a file inside the store root")
+
+
+# -- the overlay reader after the audit of 2026-11-26 (C5-04, C5-06, C5-07) ------------------------
+# No number-shaped literal sits in this file: each is built at run time, so the repository scan reads none.
+
+
+def _fiction():
+    return "555-" + "01" + "00"
+
+
+def check_overlay_refuses_a_real_number_beside_a_fictional_one(ctx):
+    ov = overlay_module()
+    real = "000" + "-111-" + "2222"
+    for joined in (real + " " + _fiction(), real + "." + _fiction()):
+        try:
+            ov._fictional(joined, "an overlay value")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("an overlay value holding a real number beside a fictional one was admitted")
+    for sep in ("_", "/", "–", "·"):
+        try:
+            ov._fictional(sep.join(("000", "111", "2222")), "an overlay value")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"an overlay value split by {sep!r} was read as short runs and admitted")
+    plus = "+00 00 " + "0000 0000 " + "555 01" + "00"
+    try:
+        ov._case_text("ring " + plus, "the case pack")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a case pack's plus-led number holding a real one beside 555-01xx was admitted")
+    # What the reader refused at 5c6f8f6 it still refuses: a number grouped by a space, a hyphen and a space, and
+    # seven digits beside a fictional number, whose last three an area code must not swallow (the second read of
+    # 2026-11-27, M1).
+    seven = "111" + "-" + "2222"
+    for held, why in (("000 - 111 - 2222", "ten digits grouped by space, hyphen, space"),
+                      ("111 - 2222", "seven digits grouped by space, hyphen, space"),
+                      (seven + " " + _fiction(), "seven digits and a space before a fictional number"),
+                      (seven + "/" + _fiction(), "seven digits and a slash before a fictional number"),
+                      (seven + "," + _fiction(), "seven digits and a comma before a fictional number")):
+        try:
+            ov._fictional(held, "an overlay value")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"an overlay value holding {why} was admitted")
+    # A fictional number is admitted however its 555 and 01xx are joined, in each shape the reader reads (S7).
+    for fine in (_fiction(), "(000) " + _fiction(), "+1 000 " + "555 01" + "23", "555_01" + "00", "555/01" + "00",
+                 "555–01" + "00", "000-" + _fiction() + " 000-" + _fiction()):
+        try:
+            ov._fictional(fine, "an overlay value")
+            ov._case_text("call " + fine, "the case pack")
+        except ValueError as exc:
+            raise AssertionError(f"a fictional number was refused: {exc}") from None
+
+
+def break_fiction_read_per_run(ctx):
+    ov = overlay_module()
+    ctx.mp.setattr(ov, "_beyond_fiction", lambda run: not ov.FICTION_PHONE.search(run))
+    ctx.mp.setattr(ov, "DIGIT_RUN", re.compile(r"\d[\d\s().-]{5,}\d"))
+
+
+def break_old_reach_dropped(ctx):
+    """The digit rule as first built on 2026-11-26: the old pattern is no longer read beside the new one."""
+    ctx.mp.setattr(overlay_module(), "DIGIT_RUN_BEFORE", re.compile(r"(?!x)x"))
+
+
+def break_area_code_taken_out(ctx):
+    """The digit rule as first built on 2026-11-26: a fictional number is taken out with the three digits before it,
+    which may be a real number's tail."""
+    ov = overlay_module()
+    span = re.compile(r"(?:\(?\d{3}\)?(?:[^\w\n]|_)?)?555(?:[^\w\n]|_)?01\d\d")
+
+    def beyond(run):
+        if not ov.FICTION_PHONE.search(run):
+            return True
+        return any(len(m.group(0)) >= ov.DIGIT_RUN_MIN for m in ov.DIGIT_RUN.finditer(span.sub("\n", run)))
+
+    ctx.mp.setattr(ov, "_beyond_fiction", beyond)
+
+
+def break_fiction_joined_narrowly(ctx):
+    """FICTION_PHONE as it stood at 5c6f8f6, joining 555 to 01xx by a hyphen, a dot or a space only."""
+    ctx.mp.setattr(overlay_module(), "FICTION_PHONE", re.compile(r"555[-. ]?01\d\d"))
+
+
+def test_overlay_refuses_a_real_number_beside_a_fictional_one(ctx):
+    check_overlay_refuses_a_real_number_beside_a_fictional_one(ctx)
+
+
+#: A small valid overlay, under the size cap, so a reader that reads a pipe admits it rather than refusing its size.
+PIPE_OVERLAY = json.dumps({"values": {"<synthetic-handle-1>": "someone"}})
+
+
+def _read_through_a_pipe(ov, store, ctx):
+    """read_overlay over a pipe carrying PIPE_OVERLAY: a named pipe on Windows, a FIFO elsewhere. Returns the
+    refusal's text, or None when the pipe was read as an overlay. On Windows several instances are served ahead,
+    since the reader's stat and its open each connect once, and every instance still waiting is released after."""
+    import threading
+    import time
+
+    if os.name == "nt":
+        import _winapi
+
+        name = r"\\.\pipe\plainsight-test-overlay-%d-%d" % (os.getpid(), threading.get_ident())
+
+        def serve():
+            try:
+                h = _winapi.CreateNamedPipe(name, _winapi.PIPE_ACCESS_DUPLEX, 0, _winapi.PIPE_UNLIMITED_INSTANCES,
+                                            65536, 65536, 0, _winapi.NULL)
+            except OSError:
+                return
+            try:
+                try:
+                    _winapi.ConnectNamedPipe(h, _winapi.NULL)
+                except OSError:
+                    pass
+                try:
+                    _winapi.WriteFile(h, PIPE_OVERLAY.encode("utf-8"))
+                except OSError:
+                    pass
+            finally:
+                _winapi.CloseHandle(h)
+
+        servers = [threading.Thread(target=serve, daemon=True) for _ in range(4)]
+        for t in servers:
+            t.start()
+        time.sleep(0.2)
+        try:
+            ov.read_overlay(name, store)
+            return None
+        except ValueError as exc:
+            return str(exc)
+        finally:
+            for _ in servers:
+                try:
+                    open(name, "rb").close()
+                except OSError:
+                    break
+            for t in servers:
+                t.join(5)
+    fifo = ctx.tmp / "pack.fifo"
+    os.mkfifo(fifo)
+
+    def writer():
+        try:
+            with open(fifo, "w", encoding="utf-8") as fh:
+                fh.write(PIPE_OVERLAY)
+        except OSError:
+            pass
+
+    t = threading.Thread(target=writer, daemon=True)
+    t.start()
+    try:
+        ov.read_overlay(fifo, store)
+        return None
+    except ValueError as exc:
+        return str(exc)
+    finally:
+        try:
+            os.close(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        t.join(5)
+
+
+def check_overlay_refuses_what_is_not_a_regular_file(ctx):
+    """A device and a pipe are refused as not a regular file. The pipe carries an overlay under the size cap, so a
+    reader that reads it admits it, where a pipe past the cap is refused for its size as well, which hid a reader
+    that reads pipes (the second read of 2026-11-27, S1). On Windows NUL is also inside a git working tree by the
+    reader's walk, and os.stat cannot read a named pipe, so there the device's refusal is read for its wording and
+    the named pipe is required to be refused; the regular-file test itself is reached by the FIFO, on Linux. A regular
+    file nested past the JSON parser's depth is refused as not JSON, not ended in a RecursionError (the second
+    read of 2026-11-27, S6)."""
+    ov = overlay_module()
+    store = ctx.tmp / "store"
+    store.mkdir(exist_ok=True)
+    deep = ctx.tmp / "deep.json"
+    deep.write_bytes(b"[" * 50000)
+    try:
+        ov.read_overlay(deep, store)
+    except ValueError as exc:
+        assert "as JSON" in str(exc), f"a file nested past the parser's depth was refused for another reason: {exc}"
+    except RecursionError:
+        raise AssertionError("a file nested past the parser's depth ended the overlay reader in a RecursionError") from None
+    else:
+        raise AssertionError("a file nested past the parser's depth was read as an overlay")
+    device = "NUL" if os.name == "nt" else "/dev/null"
+    try:
+        ov.read_overlay(device, store)
+    except ValueError as exc:
+        assert "not a regular file" in str(exc), f"a device was refused for another reason: {exc}"
+    else:
+        raise AssertionError("a device was read as an overlay")
+    if os.name != "nt" and not hasattr(os, "mkfifo"):
+        return
+    said = _read_through_a_pipe(ov, store, ctx)
+    assert said is not None, "a pipe carrying an overlay under the size cap was read as an overlay"
+    if os.name == "nt":
+        # os.stat cannot read a named pipe on Windows (WinError 2, measured on 2026-11-27 with Python 3.14.0), so the
+        # reader refuses it before its regular-file test, where 5c6f8f6 passed over the failed stat and read the pipe.
+        # The FIFO half, which CI on Linux runs, is the one that reaches the regular-file test.
+        assert "not a regular file" in said or "could not be read" in said, f"a named pipe was refused for another reason: {said}"
+    else:
+        assert "not a regular file" in said, f"a pipe was refused for another reason: {said}"
+
+
+def break_overlay_reads_any_file(ctx):
+    class AnyFile:
+        S_ISREG = staticmethod(lambda mode: True)
+
+    ctx.mp.setattr(overlay_module(), "stat", AnyFile)
+
+
+def break_overlay_deep_file_uncaught(ctx):
+    """read_overlay with its JSON parse catching ValueError alone, as it stood at 5c6f8f6."""
+    import inspect
+
+    ov = overlay_module()
+    src = inspect.getsource(ov.read_overlay)
+    anchor = "    except (ValueError, RecursionError) as exc:\n"
+    assert src.count(anchor) == 1, "the control's anchor is not in read_overlay once"
+    ns = dict(vars(ov))
+    exec(compile(src.replace(anchor, "    except ValueError as exc:\n"), ov.__file__, "exec"), ns)
+    ctx.mp.setattr(ov, "read_overlay", ns["read_overlay"])
+
+
+def test_overlay_refuses_what_is_not_a_regular_file(ctx):
+    check_overlay_refuses_what_is_not_a_regular_file(ctx)
+
+
+def check_case_pack_email_scan_is_linear(ctx):
+    import time
+
+    ov = overlay_module()
+    started = time.perf_counter()
+    ov._case_text("a" * 60000, "the case pack")
+    took = time.perf_counter() - started
+    assert took < 1.5, f"the case pack's email scan took {took:.1f} s over 60000 word characters"
+    reserved = "a" * 100 + "@" + "example.com"
+    ov._case_text(reserved, "the case pack")
+    try:
+        ov._case_text("a" * 100 + "@" + "site" + ".test", "the case pack")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a long local part hid a domain that is not reserved")
+
+
+def break_email_local_part_unbounded(ctx):
+    ctx.mp.setattr(overlay_module(), "CASE_EMAIL", re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[A-Za-z]{2,})(?![\w-])"))
+
+
+def test_case_pack_email_scan_is_linear(ctx):
+    check_case_pack_email_scan_is_linear(ctx)
 
 
 def break_overlay_any_domain(ctx):
@@ -1531,6 +1873,82 @@ def test_node_checks_fail_without_node_in_ci(ctx):
     check_node_checks_fail_without_node_in_ci(ctx)
 
 
+CONFORMANCE_GATE = config.REPO_ROOT / "tools" / "validate_conformance.py"
+
+
+def load_conformance_gate():
+    """A private copy of the kernel gate's module, loaded from its file, so a check can replace its subprocess
+    without touching the one any other code imports."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("conformance_gate_for_test", CONFORMANCE_GATE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_kernel_gate_runs_app_tests_requiring_node(ctx):
+    """The kernel gate runs its app-tests entry with PLAINSIGHT_REQUIRE_NODE=1 over the caller's environment, so a
+    check that runs JavaScript fails rather than skips there when node is not on PATH. Only CI's own step set the
+    variable, and the gate printed ok with every node-run check skipped on the path make validate-kernel and a
+    local run take (the audit of 2026-11-26, C1-03). The gate's main() runs here with its subprocess replaced, so
+    no entry runs, and the environment each entry would have been given is read."""
+    import contextlib
+    import io
+    import types
+
+    gate = load_conformance_gate()
+    seen = {}
+
+    def recorded(argv, **kwargs):
+        seen[tuple(argv)] = kwargs.get("env")
+        return types.SimpleNamespace(returncode=1, stdout="", stderr="")
+
+    gate.subprocess = types.SimpleNamespace(run=recorded)
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        gate.main(["--kernel-gate"])
+    entry = next((cmd for token, cmd, _, _ in gate.KERNEL_GATE if token == "app-tests"), None)
+    assert entry is not None and tuple(entry) in seen, "the kernel gate ran no app-tests entry"
+    env = seen[tuple(entry)]
+    assert env is not None and env.get(REQUIRE_NODE) == "1", \
+        f"the kernel gate runs app/tests without {REQUIRE_NODE}=1, so a node-run check skips and the entry prints ok"
+    assert env.get("PATH") == os.environ.get("PATH"), "the app-tests entry's environment drops the caller's PATH"
+
+
+def break_gate_entry_env_dropped(ctx):
+    """The gate as it stood before the audit of 2026-11-26: no entry carries an environment of its own."""
+    real = load_conformance_gate
+
+    def without_entry_env():
+        gate = real()
+        gate.ENTRY_ENV = {}
+        return gate
+
+    ctx.mp.setattr(sys.modules[__name__], "load_conformance_gate", without_entry_env)
+
+
+def break_gate_run_ignores_env(ctx):
+    """The gate's run() given an entry's environment and starting the process without it."""
+    real = load_conformance_gate
+
+    def run_ignores_env():
+        gate = real()
+
+        def run(argv, extra_env=None):
+            proc = gate.subprocess.run(argv, cwd=gate.ROOT, capture_output=True, text=True, encoding="utf-8",
+                                       errors="replace")
+            return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+        gate.run = run
+        return gate
+
+    ctx.mp.setattr(sys.modules[__name__], "load_conformance_gate", run_ignores_env)
+
+
+def test_kernel_gate_runs_app_tests_requiring_node(ctx):
+    check_kernel_gate_runs_app_tests_requiring_node(ctx)
+
+
 CONTROLS = [
     ("the drawer does not draw the audit trail", check_drawer_renders_the_audit_trail, break_audit_block_not_drawn),
     ("the audit trail hides the chain's flags", check_drawer_renders_the_audit_trail, break_audit_hides_flags),
@@ -1548,6 +1966,9 @@ CONTROLS = [
     ("the request gate is opened wide", check_a_dropped_request_is_retried_and_requests_are_gated, break_no_gate),
     ("the page does not load the guard", check_first_load_guard_is_wired, break_guard_not_loaded),
     ("app.js never says it started", check_first_load_guard_is_wired, break_never_says_started),
+    ("the guard ignores the started event", check_first_load_guard_runs, break_guard_ignores_started),
+    ("the guard does not hear the module error", check_first_load_guard_runs, break_guard_ignores_module_error),
+    ("the guard sets no timer", check_first_load_guard_runs, break_guard_sets_no_timer),
     ("the overlay admits any email domain", check_overlay_is_fictional_by_construction, break_overlay_any_domain),
     ("the overlay replaces any key", check_overlay_is_fictional_by_construction, break_overlay_any_key),
     ("the overlay reads inside the repository", check_overlay_is_fictional_by_construction, break_overlay_inside_repo),
@@ -1562,6 +1983,13 @@ CONTROLS = [
     ("a case pack admits a link", check_overlay_is_fictional_by_construction, break_overlay_case_links),
     ("a case pack admits a coordinate key", check_overlay_is_fictional_by_construction, break_overlay_case_coordinates),
     ("a case pack answers any request", check_overlay_is_fictional_by_construction, break_overlay_case_any_request),
+    ("each digit run read for fiction alone, with the old separators", check_overlay_refuses_a_real_number_beside_a_fictional_one, break_fiction_read_per_run),
+    ("the old digit reach no longer read", check_overlay_refuses_a_real_number_beside_a_fictional_one, break_old_reach_dropped),
+    ("an area code taken out with each fictional number", check_overlay_refuses_a_real_number_beside_a_fictional_one, break_area_code_taken_out),
+    ("a fictional number joined by a hyphen, a dot or a space only", check_overlay_refuses_a_real_number_beside_a_fictional_one, break_fiction_joined_narrowly),
+    ("the overlay reader admits a pipe or a device", check_overlay_refuses_what_is_not_a_regular_file, break_overlay_reads_any_file),
+    ("the overlay reader lets a deep file's RecursionError escape", check_overlay_refuses_what_is_not_a_regular_file, break_overlay_deep_file_uncaught),
+    ("the case pack's email local part unbounded", check_case_pack_email_scan_is_linear, break_email_local_part_unbounded),
     ("a case pack's label is a switch to stored values", check_a_case_pack_never_reaches_or_names_the_store, break_pack_label_is_a_switch),
     ("the page's statements of its source ignore a case pack", check_a_case_pack_never_reaches_or_names_the_store, break_pack_words_ignore_the_pack),
     ("a request reaches the server while a case pack is set", check_a_case_pack_never_reaches_or_names_the_store, break_pack_requests_reach_the_server),
@@ -1618,4 +2046,6 @@ CONTROLS = [
     ("a node-run check skips under PLAINSIGHT_REQUIRE_NODE", check_node_checks_fail_without_node_in_ci, break_require_node_not_read),
     ("CI runs no node --version step", check_node_checks_fail_without_node_in_ci, break_ci_without_node_step),
     ("CI does not set PLAINSIGHT_REQUIRE_NODE", check_node_checks_fail_without_node_in_ci, break_ci_without_require_node),
+    ("the kernel gate's app-tests entry carries no environment", check_kernel_gate_runs_app_tests_requiring_node, break_gate_entry_env_dropped),
+    ("the kernel gate's run() drops an entry's environment", check_kernel_gate_runs_app_tests_requiring_node, break_gate_run_ignores_env),
 ]

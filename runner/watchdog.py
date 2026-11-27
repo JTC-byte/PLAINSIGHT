@@ -19,10 +19,11 @@ Run as python -m runner.watchdog --store ROOT [--once] [--every SECONDS]
 [--now ISO]. Amendment 9.18: the command lives here rather than under
 python -m app, because app/ imports nothing from runner/ (app/tests/test_http.py
 scans for such an import), and the design brief's "watchdog subcommand" is read
-as this module's own command. --now is for tests and replays and names the
-instant the sweep reads as now.
+as this module's own command. --now is for tests and replays, names the
+instant the sweep reads as now, and implies one sweep.
 
-Exit codes: 0 swept (whether or not anything closed), 1 a refusal, 2 the
+Exit codes: 0 swept (whether or not anything closed), 1 a refused row in a
+single sweep (--once or --now) or a store refusal in either mode, 2 the
 command line could not be read.
 """
 

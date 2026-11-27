@@ -3999,6 +3999,47 @@ def _run_check(which: str, ctx: dict, sample) -> set[str]:
         return {exc.finding.code}
 
 
+def _repo_scan_fires(ctx: dict) -> tuple[bool, str]:
+    """Drive check_repo_scan itself over a scratch repository holding one staged
+    filled selector, in both modes, and say whether each mode refused it.
+
+    Every other scan row grades scan_text or a helper, so until the audit of
+    2026-11-26 (C2-01) a scan that read no file, or read every file and matched
+    none, passed this self-test whole. ROOT points at the scratch repository for
+    the call, and every GIT_* variable is cleared for it, because the hook exports
+    GIT_DIR and GIT_INDEX_FILE and git would read this repository's index instead.
+    """
+    import os
+    import tempfile
+
+    global ROOT
+    held_root = ROOT
+    held_env = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
+    rel, text = _sample("notes/x.md", True)
+    code = scan_code(ctx["codes"])
+    got: dict[bool, bool] = {}
+    try:
+        for k in held_env:
+            del os.environ[k]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=base, check=True, capture_output=True)
+            (base / "notes").mkdir()
+            (base / rel).write_bytes((text + "\n").encode("utf-8"))
+            subprocess.run(["git", "add", rel], cwd=base, check=True, capture_output=True)
+            ROOT = base
+            for staged in (True, False):
+                findings, _ = check_repo_scan(copy.deepcopy(ctx), staged)
+                got[staged] = any(f.code == code and f.where.startswith(rel) for f in findings)
+    except (OSError, subprocess.CalledProcessError, Unreadable) as exc:
+        return False, f"the scratch scan could not run ({type(exc).__name__})"
+    finally:
+        ROOT = held_root
+        os.environ.update(held_env)
+    ok = got.get(True) is True and got.get(False) is True
+    return ok, f"staged {'refused' if got.get(True) else 'passed'}, working tree {'refused' if got.get(False) else 'passed'}"
+
+
 def self_test(ctx: dict) -> int:
     """Break each artifact and assert the break is refused.
 
@@ -4224,6 +4265,10 @@ def self_test(ctx: dict) -> int:
         ok = False
     failures += 0 if ok else 1
     print(f"  {'refused' if ok else 'PASSED  '}  {'read a live pair beside a self-referential anchor':56} expected the pair to be read")
+
+    ok, note = _repo_scan_fires(ctx)
+    failures += 0 if ok else 1
+    print(f"  {'refused' if ok else 'PASSED  '}  {'run the repo scan over a staged filled selector':56} expected both modes to refuse, {note}")
 
     print()
     if failures:

@@ -99,13 +99,13 @@ One lane rule is enforced: nothing under `spec/`, `schema/`, `ontology/`,
 at every closeout, so this section names it in outline and points there. As of
 2026-10-12 the adversarial reviews of Step 8 (2026-10-01) and Step 7
 (2026-10-02) have both run, and the handoff's section 5 says what each left
-open. Those findings and the operator's queue are the next work, and the
-handoff's Resume here names both. A first live run waits on SS-14 item 6, which
+open. Those findings and the operator's queue are the next work: the
+handoff's Resume here names the queue, and its section 5 the reviews. A first live run waits on SS-14 item 6, which
 the handoff's section 3 lists in full: the doctrine, the Step 8 artifacts, the
 selector registry's proposed rows and the contract's sections 5 and 12 stamped
 on the operator's decisions, the cast filled and sealed,
 `runner/dispatch_allowlist.yaml`, and the four-check preflight in the runner
-process, none of which exists yet; `runner/` holds the subject guard, the
+process, of which only the doctrine's stamps exist; `runner/` holds the subject guard, the
 retention sweep, shred verification and the watchdog, and no module there
 dispatches a connector. The four Class F items drafted as patch 4b wait on the
 operator separately.

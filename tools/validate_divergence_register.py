@@ -86,7 +86,9 @@ The six checks, each refused under its own code:
      no schema pointer, so for it the ref is resolved and not matched.
   6. DR_COMPAT_CLAIM. The compatibility claim `AGENTS.md` section 1 forbids
      appears in no tracked file and in no untracked file git does not ignore,
-     matched without regard to case, with the hyphen written as a
+     and, since 2026-11-27, in no staged copy of a tracked file that differs
+     from its working copy or whose working copy is gone, so the scan reads
+     what a commit would carry; it is matched without regard to case, with the hyphen written as a
      hyphen-minus, a hyphen or a non-breaking hyphen. The string is
      assembled at run time so that this file does not carry it. A line the
      register exempts by file and sha256 is passed over, and the register
@@ -131,8 +133,10 @@ tree through git.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -942,6 +946,7 @@ def tree_files(root: Path = ROOT, env: dict | None = None) -> list:
     not the repository a hook's environment names.
     """
     names: list = []
+    tracked: list = []
     for args in (["ls-files", "-z"], ["ls-files", "-z", "--others", "--exclude-standard"]):
         proc = subprocess.run(["git"] + args, cwd=root, capture_output=True, env=env)
         if proc.returncode != 0:
@@ -950,17 +955,62 @@ def tree_files(root: Path = ROOT, env: dict | None = None) -> list:
                 f"git {' '.join(args)} failed, so the compatibility-claim scan has no file set",
                 "run the gate inside the repository's git working tree",
             )
-        names.extend(n for n in proc.stdout.decode("utf-8", errors="replace").split("\0") if n.strip())
+        found = [n for n in proc.stdout.decode("utf-8", errors="replace").split("\0") if n.strip()]
+        names.extend(found)
+        if "--others" not in args:
+            tracked = found
+    staged = _index_texts(root, env, tracked)
     out = []
     for name in sorted(set(names)):
         path = root / name
-        if not path.is_file():
-            continue
-        try:
-            out.append((name, _decode(path.read_bytes())))
-        except OSError:
-            continue
+        disk = None
+        if path.is_file():
+            try:
+                disk = _decode(path.read_bytes())
+            except OSError:
+                disk = None
+        if disk is not None:
+            out.append((name, disk))
+        # The index blob is what a commit carries. It is read as well wherever it
+        # differs from the working copy or the file is gone from disk, so a claim
+        # staged and then edited out of the working copy, or deleted from it, is
+        # still refused (the audit of 2026-11-26, C6-01).
+        blob = staged.get(name)
+        if blob is not None and (disk is None or blob.replace("\r\n", "\n") != disk.replace("\r\n", "\n")):
+            out.append((name, blob))
     return out
+
+
+def _index_texts(root: Path, env: dict | None, names: list) -> dict:
+    """The index blob of each tracked name, read by one git cat-file --batch call.
+
+    A name the index holds as something other than a blob (a submodule) is left
+    out, and a batch git cannot run refuses, as an ls-files failure does."""
+    names = [n for n in names if "\n" not in n]  # cat-file --batch reads one name a line
+    if not names:
+        return {}
+    request = "".join(f":{n}\n" for n in names).encode("utf-8")
+    proc = subprocess.run(["git", "cat-file", "--batch"], cwd=root, input=request, capture_output=True, env=env)
+    if proc.returncode != 0:
+        raise Unreadable(
+            "git",
+            "git cat-file --batch failed, so the compatibility-claim scan cannot read what the index holds",
+            "run the gate inside the repository's git working tree",
+        )
+    data, at, texts = proc.stdout, 0, {}
+    for name in names:
+        end = data.index(b"\n", at)
+        header = data[at:end].split(b" ")
+        at = end + 1
+        # A found object's header is "<id> <type> <size>". A name git did not find is answered "<name> missing",
+        # which for a name holding one space is three words as well, so the type and the size are read only when
+        # they are an object type and digits (the second read of 2026-11-27, S5).
+        if len(header) == 3 and header[1] in (b"blob", b"tree", b"commit", b"tag") and header[2].isdigit():
+            size = int(header[2])
+            if header[1] == b"blob":
+                texts[name] = _decode(data[at:at + size])
+            at += size + 1
+    return texts
 
 
 def line_sha256(line: str) -> str:
@@ -1249,13 +1299,16 @@ def check(ctx: dict) -> list[Finding]:
             "register.diff_sha256 to the value above in the same change as the schema",
         ))
     exemptions = (register.get("compat_claim") or {}).get("exemptions") if isinstance(register.get("compat_claim"), dict) else []
-    files = dict(ctx["files"])
+    # A file can be read twice, its working copy and its staged copy (check 6), and an exemption holds only when
+    # every text of its file carries the line, so a line edited out of either copy leaves it stale (the second
+    # read of 2026-11-27, S4).
     for i, ex in enumerate(_as_list(exemptions)):
         if not isinstance(ex, dict):
             continue
-        text = files.get(ex.get("file"))
-        hit = text is not None and any(
-            CLAIM_RE.search(line) and line_sha256(line) == ex.get("line_sha256") for line in text.splitlines()
+        texts = [text for rel, text in ctx["files"] if rel == ex.get("file")]
+        hit = bool(texts) and all(
+            any(CLAIM_RE.search(line) and line_sha256(line) == ex.get("line_sha256") for line in text.splitlines())
+            for text in texts
         )
         if not hit:
             f.append(Finding(
@@ -1656,11 +1709,13 @@ def _scratch_repository_under_a_hook_environment() -> list:
 
 
 def _scratch_repository() -> list:
-    """Enumerate a throwaway git repository holding the claim three times:
-    in a tracked file, in an untracked file, and in a file under an ignored
-    cases/ directory. Returns what tree_files reads there, prefixed, or raises
+    """Enumerate a throwaway git repository holding the claim five times:
+    in a tracked file, in an untracked file, in a file under an ignored
+    cases/ directory, and in two staged blobs whose working copy was edited
+    clean or deleted. Returns what tree_files reads there, prefixed, or raises
     ControlFailed when the enumeration is not the tracked and the untracked
-    file without the ignored one."""
+    file without the ignored one, or when the index read of a name holding a
+    space that the index does not hold crashes or finds it."""
     import tempfile
 
     claim = "Draft: PSE is " + "ZMeta" + "-compatible.\n"
@@ -1676,12 +1731,33 @@ def _scratch_repository() -> list:
         (root / "untracked.md").write_text(claim, encoding="utf-8")
         (root / "cases").mkdir()
         (root / "cases" / "held.md").write_text(claim, encoding="utf-8")
+        # A claim staged and then edited out of the working copy, and one staged
+        # and then deleted from disk: the commit carries both (C6-01).
+        for name in ("edited.md", "deleted.md"):
+            (root / name).write_text(claim, encoding="utf-8")
+            subprocess.run(["git", "add", name], cwd=root, capture_output=True, env=env)
+        (root / "edited.md").write_text("Draft: nothing to see.\n", encoding="utf-8")
+        (root / "deleted.md").unlink()
         found = tree_files(root, env=env)
+        # A name holding a space that the index does not hold at stage 0, as a path in an open conflict is not,
+        # is answered "<name> missing", three words; it must be read as absent and not crash the scan (S5).
+        try:
+            absent = _index_texts(root, env, ["a b.md"])
+        except ValueError as exc:
+            raise ControlFailed(f"reading the index for a name holding a space that it does not hold raised {type(exc).__name__}") from None
+        if absent:
+            raise ControlFailed(f"the index read returned {sorted(absent)} for a name it does not hold")
     names = {name for name, _ in found}
+    carried = {name for name, text in found if claim.strip() in text}
     if not {"tracked.md", "untracked.md"} <= names or "cases/held.md" in names:
         raise ControlFailed(
             f"tree_files read {sorted(names)} from a scratch repository, and the scan must read the "
             "tracked and the untracked file and never the ignored cases/held.md"
+        )
+    if not {"edited.md", "deleted.md"} <= carried:
+        raise ControlFailed(
+            f"tree_files read the claim in {sorted(carried)} from a scratch repository, and the scan must "
+            "read it in edited.md and deleted.md too, whose staged blobs carry it while the working copy does not"
         )
     return [("scratch-repository/" + name, text) for name, text in found]
 
@@ -1839,6 +1915,19 @@ def _mutations() -> list:
             out.append((rel, text))
         c["files"] = out
 
+    def exempted_line_gone_from_the_working_copy(c):
+        ex = c["register"]["compat_claim"]["exemptions"][0]
+        out = []
+        for rel, text in c["files"]:
+            if rel == ex["file"]:
+                lines = text.splitlines()
+                kept = [ln for ln in lines if not (CLAIM_RE.search(ln) and line_sha256(ln) == ex["line_sha256"])]
+                if len(kept) == len(lines):
+                    raise ControlFailed(f"{rel} holds no exempted line to take out")
+                out.append((rel, "\n".join(kept) + "\n"))
+            out.append((rel, text))
+        c["files"] = out
+
     def hand_edit_rendering(c):
         c["rendered"] = (c["rendered"] or "") + "\nA line added by hand.\n"
 
@@ -1886,6 +1975,8 @@ def _mutations() -> list:
         ("scan it under a worktree hook's GIT_DIR: the repository it names untouched", enumerate_under_a_hook_environment, "DR_COMPAT_CLAIM", True, ""),
         ("edit the exempted line by one word", edit_exempted_line, "DR_COMPAT_CLAIM", False,
          "the exemption's hash now matches no line, so check 2 refuses the exemption as stale"),
+        ("take the exempted line out of the working copy, its staged copy kept", exempted_line_gone_from_the_working_copy,
+         "DR_POINTER_STALE", True, ""),
         ("hand-edit the rendering", hand_edit_rendering, RENDER_CODE, True, ""),
     ]
 
@@ -1925,6 +2016,30 @@ def self_test(ctx: dict, quiet: bool) -> int:
         lines.append(f"  {'refused' if ok else 'PASSED '}  {desc:72} expected {expected}{note}")
         if ok and not only:
             lines.append(f"            cascades, and that is expected: {why}")
+    # The gate's own entry, over the context as loaded and over a hand-edited
+    # rendering. Every row above calls check and check_render here, so until the
+    # audit of 2026-11-26 (C2-03) a main() that dropped check_render passed this
+    # self-test whole. The runs are silenced and record no telemetry.
+    global load_context, gate_log
+    held_load, held_log = load_context, gate_log
+    codes = {}
+    try:
+        gate_log = None
+        for name, extra in (("as loaded", None), ("hand-edited", "\nA line added by hand.\n")):
+            c = copy.deepcopy(ctx)
+            if extra is not None:
+                c["rendered"] = (c.get("rendered") or "") + extra
+            load_context = lambda c=c: c  # noqa: E731
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                codes[name] = main(["--quiet"])
+    finally:
+        load_context, gate_log = held_load, held_log
+    ok = codes == {"as loaded": 0, "hand-edited": 1}
+    failures += 0 if ok else 1
+    lines.append(
+        f"  {'refused' if ok else 'PASSED '}  {'the gate main() over a hand-edited rendering':72} expected exit 0 then 1"
+        + ("" if ok else f", got {codes.get('as loaded')} then {codes.get('hand-edited')}")
+    )
     planned = {exp for _, _, exp, _, _ in muts}
     unexercised = [code for code in CHECK_CODES + (RENDER_CODE,) if code not in planned]
     if unexercised:

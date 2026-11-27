@@ -22,6 +22,56 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-27. Phase 2's audit fixes: seven security findings closed in the application (amendment 9.35); checks and self-tests run the mechanism they name; the compat-claim scan reads the index; four validators refuse an unreadable input with exit 2; the kernel gate requires node for the application tests.**
+
+  **What changed.** The web's SVG draws a character XML 1.0 forbids as U+FFFD;
+  a write's body or a corpus line nested past the JSON parser's depth is
+  refused as not JSON, where the server answered SERVER_FAULT on Python 3.12
+  and 3.13 on Windows; an act's text field holding a lone surrogate is refused
+  with BODY_REFUSED; `app ingest` parses the bytes the door checked, bound on
+  LOCAL to HEAD's blob; the display overlay opens one regular file once, reads
+  no more than its cap, refuses a file nested past the parser's depth and a
+  real number beside a fictional one, and bounds an email's local part. The
+  first-load guard check runs `boot.js` under node; the boundary,
+  payload-delete and constructor scans read what they missed; the discard
+  check waits for the server rather than a sleep. The retention,
+  connector-conformance and divergence self-tests drive their gate's own entry
+  over a planted break. The divergence gate's compat-claim scan reads each
+  tracked file's staged copy where it differs from the working copy, and an
+  exemption holds only where every copy of its file carries its line. The
+  doctrine, cast, validate and hygiene gates exit 2 with a REFUSED line on an
+  input that is not UTF-8, not JSON, or nested past the parser's depth. The
+  hygiene inventory ignores a Makefile comment, and its governed set reaches
+  `synthetic/CAST.md`. The kernel gate runs app-tests with
+  PLAINSIGHT_REQUIRE_NODE=1.
+
+  **Which surfaces moved.** `app/model/svg.py`, `app/http/acts.py`,
+  `app/http/server.py`, `app/http/overlay.py`, `app/store/door.py`,
+  `app/store/ingest.py`, six test files under `app/tests/`,
+  `tools/validate_retention.py`, `tools/validate_connector_conformance.py`,
+  `tools/validate_divergence_register.py`, `tools/validate_doctrine.py`,
+  `tools/validate_cast.py`, `tools/validate.py`, `tools/validate_hygiene.py`,
+  `tools/validate_conformance.py`, `app/README.md`, `AGENTS.md` section 5,
+  `README.md`, the comments of `.githooks/pre-push` and
+  `.github/workflows/ci.yml`, the docstrings of `runner/retention_sweep.py` and
+  `runner/watchdog.py`, amendment 9.28's guard sentence,
+  `docs/PLAINSIGHT-design.md` (9.35), the handoff, the worklog and its
+  archive, this file.
+
+  **Validation.** 505 paired controls, twenty-three more, each seen turning
+  its check red; each application fix reverted in place turns its check red;
+  each validator's new self-test row turns red under its mutation and the
+  self-test passes on this tree. A second model read the whole diff before the
+  commit, and its two must-fixes and seven should-fixes are taken, each
+  control seen failing. The kernel gate and the hook ran on the staged tree
+  under the heavy-run lock.
+
+  **What did not change.** No doctrine, schema, ontology, policy, generated
+  file or stored row. No KERNEL_GATE entry, Makefile target or hook command is
+  added. Every validator refuses what it refused before; the divergence and
+  hygiene gates refuse more, and four validators now exit 2 where they exited
+  1 on an unreadable input.
+
 - **2026-11-26. Phase 1's first batch: a request line with no version is refused with the security headers, and port 80 before a socket (amendment 9.34); a YAML key written twice is refused; six controls pin the guard's compared half.**
 
   **What changed.** A request line of two words, or one whose last word is

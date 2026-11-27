@@ -243,8 +243,10 @@ implemented check whose artifact carries no stamp as UNRATIFIED and asserts that
 it refused, and never counts a pending, stubbed or unratified check as a pass.
 Every validator that parses YAML needs PyYAML, the divergence register's among
 them, and `tools/validate.py`, `tools/validate_manifest.py`,
-`tools/validate_connector_conformance.py` and
-`runner/tests/test_subject_guard.py` need jsonschema.
+`tools/validate_connector_conformance.py`,
+`runner/tests/test_subject_guard.py`, `app/http/notices.py` and the ingest
+door through `tools/validate.py`, and so the application's tests, need
+jsonschema.
 CI installs both and a local checkout must have both. The connector adapter
 tests and the application's tests need pytest, which CI installs, and a local
 checkout needs it for the kernel gate, whose app-tests entry runs
@@ -291,7 +293,10 @@ account's budget; the habits apply all the same.
    checkout whose
    `core.hooksPath` is `.githooks` (`git config core.hooksPath .githooks`)
    and in every worktree of one whose tree holds the hook; a worktree at an
-   older commit runs none. `git push --no-verify` skips it, so it stops
+   older commit runs none, unless the worktree's own `config.worktree` sets
+   `core.hooksPath`: a worktree the desktop app creates sets it to the main
+   checkout's absolute `.githooks`, and its hooks are then read from that
+   working copy. `git push --no-verify` skips it, so it stops
    an accidental push and not a deliberate one. Its self-test pushes through
    the real hook into a scratch repository on the four automated paths.
    Lifting the rule removes the hook in the commit that edits this item.

@@ -420,8 +420,20 @@ def test_item_line_names_the_site_and_never_the_path(ctx):
 # ---------------------------------------------------------------------------
 
 
+MINTED_TYPES = ("COLLECT_EVENT", "AUTHORIZE_EVENT")
+
+
+def _names_a_minted_type(value) -> bool:
+    import ast
+
+    return isinstance(value, ast.Constant) and value.value in MINTED_TYPES
+
+
 def app_constructors(roots) -> list[str]:
-    """Modules that build a COLLECT_EVENT or AUTHORIZE_EVENT envelope, or import runner."""
+    """Modules that build a COLLECT_EVENT or AUTHORIZE_EVENT envelope, or import runner. An envelope's event_type
+    is read in three forms: a dict literal's key, a keyword argument (dict(event_type=...)), and an assignment to a
+    subscript (e["event_type"] = ...). The scan read the first alone until the audit of 2026-11-26 (C1-05). A
+    type held in a variable, or a key built at run time, is a limit of the scan."""
     import ast
     from pathlib import Path
 
@@ -434,9 +446,15 @@ def app_constructors(roots) -> list[str]:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Dict):
                     for k, v in zip(node.keys, node.values):
-                        if isinstance(k, ast.Constant) and k.value == "event_type" and isinstance(v, ast.Constant) \
-                                and v.value in ("COLLECT_EVENT", "AUTHORIZE_EVENT"):
+                        if isinstance(k, ast.Constant) and k.value == "event_type" and _names_a_minted_type(v):
                             found.append(path.name)
+                if isinstance(node, ast.keyword) and node.arg == "event_type" and _names_a_minted_type(node.value):
+                    found.append(path.name)
+                if isinstance(node, (ast.Assign, ast.AnnAssign)) and _names_a_minted_type(node.value):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    if any(isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant)
+                           and t.slice.value == "event_type" for t in targets):
+                        found.append(path.name)
                 if isinstance(node, ast.Import) and any(a.name.split(".")[0] == "runner" for a in node.names):
                     found.append(path.name)
                 if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] == "runner":
@@ -484,6 +502,20 @@ def break_planted_collect_constructor(ctx):
     root = ctx.tmp / "planted-app"
     root.mkdir()
     (root / "minter.py").write_text('E = {"event_type": "COLLECT_EVENT", "event_subtype": "PERMITTED"}\n', encoding="utf-8")
+    ctx.extra_roots.append(root)
+
+
+def break_planted_keyword_constructor(ctx):
+    root = ctx.tmp / "planted-app-keyword"
+    root.mkdir()
+    (root / "minter.py").write_text('E = dict(event_type="AUTHORIZE_EVENT", event_subtype="GRANT")\n', encoding="utf-8")
+    ctx.extra_roots.append(root)
+
+
+def break_planted_subscript_constructor(ctx):
+    root = ctx.tmp / "planted-app-subscript"
+    root.mkdir()
+    (root / "minter.py").write_text('E = {}\nE["event_type"] = "COLLECT_EVENT"\n', encoding="utf-8")
     ctx.extra_roots.append(root)
 
 
@@ -1533,11 +1565,13 @@ def check_a_refusal_reaches_a_client_whose_body_arrives_late(ctx):
 
 
 def _discard_as(*, cap: bool = True, deadline: bool = True, half_close: bool = True, guard: bool = True,
-                read_timeout: bool = True, end_of_stream: bool = True, stretch: float = 1.0):
+                read_timeout: bool = True, end_of_stream: bool = True, stretch: float = 1.0,
+                reset_delay: float | None = None):
     """The server's discard, written again here with one of its parts left out for the breakers below: its byte
     bound, its deadline, its half-close, its guard on a body already read, the timeout on each read, which alone
     bounds a client that sends nothing, or its stop at the end of the stream; or with its deadline set at
-    `stretch` times DISCARD_SECONDS."""
+    `stretch` times DISCARD_SECONDS; or, with `reset_delay`, raising a client's reset that many seconds after it
+    arrives, where the server's discard drops it."""
     def discard(self):
         if guard and self._body_read:
             return
@@ -1558,8 +1592,10 @@ def _discard_as(*, cap: bool = True, deadline: bool = True, half_close: bool = T
                         break
                     time.sleep(0.01)
                 left -= len(chunk)
-        except OSError:
-            pass
+        except OSError as exc:
+            if reset_delay is not None and isinstance(exc, ConnectionResetError):
+                time.sleep(reset_delay)
+                raise
 
     return discard
 
@@ -1773,8 +1809,22 @@ def check_a_refused_writes_body_is_discarded_within_its_bounds(ctx):
     assert took is not None, \
         f"a client that never finished its body found the connection open {shipped + CLOSE_MARGIN} s on, so the discard has no deadline"
     assert took >= shipped - 0.05, f"the connection closed {took:.2f} s after the answer, before the discard's deadline"
+    # The log is read once the server has finished with the connection that reset, the stdlib's handle_error
+    # included, and not after a fixed sleep, which a fault logged later than the sleep passed (the audit of
+    # 2026-11-26, C1-04).
+    finished = []
+    real_thread = server.Server.process_request_thread
+
+    def tracked(self, request, client_address):
+        try:
+            real_thread(self, request, client_address)
+        finally:
+            finished.append(client_address[1])
+
+    ctx.mp.setattr(server.Server, "process_request_thread", tracked)
     sock = c.connect()
     try:
+        port = sock.getsockname()[1]
         sock.sendall(_head(c, "PUT", path, headers, 100))
         got = _answer(_read_to_end(sock))
         linger = struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0)
@@ -1782,7 +1832,11 @@ def check_a_refused_writes_body_is_discarded_within_its_bounds(ctx):
     finally:
         sock.close()
     assert got == want, f"a write that declared 100 bytes was answered {got}, not {want}"
-    time.sleep(0.5)
+    until = time.monotonic() + shipped + CLOSE_MARGIN
+    while port not in finished and time.monotonic() < until:
+        time.sleep(0.05)
+    assert port in finished, \
+        f"the server had not finished with a client that reset the connection {shipped + CLOSE_MARGIN} s on"
     assert [r for r in c.logs if len(r) > 5] == [], "a client that reset the connection during the discard faulted the server"
     took_server = []
     real_discard = server.Handler._discard_unread_body
@@ -1850,6 +1904,76 @@ def break_discard_runs_after_a_read_body(ctx):
 
 def test_a_refused_writes_body_is_discarded_within_its_bounds(ctx):
     check_a_refused_writes_body_is_discarded_within_its_bounds(ctx)
+
+
+def break_reset_fault_logged_late(ctx):
+    """The refuter's plant of 2026-11-26 (C1-04): a discard that meets the client's reset, waits a second, and
+    raises it, so the fault is logged outside dispatch a second after the reset, later than the half-second sleep
+    the check took before. It is the discard of _discard_as with that branch alone added, so every other case of
+    the check holds and the check fails on the fault log (the second read of 2026-11-27, M2)."""
+    ctx.mp.setattr(server.Handler, "_discard_unread_body", _discard_as(reset_delay=1.0))
+
+
+#: A body nested past the parser's depth and inside MAX_BODY: Python 3.12 and 3.13 on Windows raise RecursionError for it.
+DEEP_BODY = b"[" * 8000
+
+
+def check_a_deep_body_is_refused_as_not_json(ctx):
+    """A write whose body is nested deeper than the parser recurses is refused as BODY_REFUSED, not JSON, and logs
+    no fault. Python 3.12 and 3.13 on Windows, whose C recursion limit is 3,000, raise RecursionError for these
+    8,000 brackets, and the server answered 500 SERVER_FAULT (the audit of 2026-11-26, C5-02). Python 3.14, and
+    3.12 on Linux, where CI runs and the limit is 10,000, refuse them as a JSONDecodeError instead, so on an
+    interpreter that does not recurse here the server's parser is replaced for this check by one that raises
+    RecursionError as 3.12 on Windows does, so the server's handling of it is exercised on every interpreter."""
+    try:
+        json.loads(DEEP_BODY.decode("ascii"))
+        recurses = False
+    except RecursionError:
+        recurses = True
+    except ValueError:
+        recurses = False
+    if not recurses:
+        real_loads = json.loads
+
+        def loads_as_on_312(s, *args, **kwargs):
+            if s.startswith("[" * 2000):
+                raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+            return real_loads(s, *args, **kwargs)
+
+        ctx.mp.setattr(server, "json", type(sys)("json_as_on_312"))
+        server.json.__dict__.update({k: v for k, v in vars(json).items() if not k.startswith("__")})
+        server.json.loads = loads_as_on_312
+    c = _write_client(ctx)
+    before = files_digest(c.root)
+    sock = c.connect()
+    try:
+        sock.sendall(_head(c, "PUT", f"/api/kv/{CASE}/web", {}, len(DEEP_BODY)) + DEEP_BODY)
+        got = _answer(_read_to_end(sock))
+    finally:
+        sock.close()
+    assert got == (400, "BODY_REFUSED", "the body is not JSON"), f"a body nested 8,000 deep was answered {got}"
+    assert files_digest(c.root) == before, "a body nested 8,000 deep reached the store"
+    assert not [r for r in c.logs if len(r) > 5], "a body nested 8,000 deep faulted the server"
+
+
+def break_deep_body_not_caught(ctx):
+    """_read_body as it stood before the audit of 2026-11-26: a RecursionError from the parser is not caught."""
+    def read_body_before(self):
+        length = self._header_value("Content-Length")
+        if not routes.ascii_digits(length, 5) or int(length) > server.MAX_BODY:
+            raise server.Refusal("BODY_REFUSED", "a body needs one Content-Length header of at most 8192 bytes")
+        self._body_read = True
+        raw = self.rfile.read(int(length))
+        try:
+            return server.json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise server.Refusal("BODY_REFUSED", "the body is not JSON") from None
+
+    ctx.mp.setattr(server.Handler, "_read_body", read_body_before)
+
+
+def test_a_deep_body_is_refused_as_not_json(ctx):
+    check_a_deep_body_is_refused_as_not_json(ctx)
 
 
 def _raw_lines(c: Client, method: str, path: str, lines: list, data: bytes = b"") -> tuple[int, str | None, str]:
@@ -3876,4 +4000,9 @@ CONTROLS = [
     ("the notice uuid without its length", check_a_notice_uuid_and_a_newline_is_no_uuid, break_notice_uuid_without_its_length),
     # the audit of 2026-11-24, R3-09 (amendment 9.33)
     ("the target split by a bare urlsplit", check_a_target_urlsplit_refuses_is_no_route, break_target_split_bare),
+    # the audit of 2026-11-26, C5-02, C1-04 and C1-05 (amendment 9.35)
+    ("a deep body's RecursionError not caught", check_a_deep_body_is_refused_as_not_json, break_deep_body_not_caught),
+    ("a reset's fault logged after a second", check_a_refused_writes_body_is_discarded_within_its_bounds, break_reset_fault_logged_late),
+    ("a planted AUTHORIZE_EVENT constructor by keyword", check_deep_dive_refuses_and_writes_nothing, break_planted_keyword_constructor),
+    ("a planted COLLECT_EVENT constructor by subscript", check_deep_dive_refuses_and_writes_nothing, break_planted_subscript_constructor),
 ]

@@ -139,8 +139,23 @@ def _slice(text: str, start: str, end: str) -> str:
     return text[i:j] if j > i else text[i:]
 
 
+class CorpusUnreadable(Exception):
+    """A doctrine file exists and cannot be read as UTF-8 text. main refuses it with
+    exit 2, as a missing file is; until the audit of 2026-11-26 (C2-05) one bad byte
+    ended the gate in a traceback and exit 1, a refusal's code."""
+
+
 def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise
+    except (OSError, UnicodeDecodeError) as exc:
+        try:
+            where = path.relative_to(ROOT).as_posix()
+        except ValueError:
+            where = path.as_posix()
+        raise CorpusUnreadable(f"{where} ({type(exc).__name__})") from None
 
 
 def _blocks(text: str) -> dict[str, str]:
@@ -423,6 +438,32 @@ def self_test(quiet: bool = False) -> int:
         failures += 0 if ok else 1
         if not quiet or not ok:
             print(f"  {'refused' if ok else 'PASSED '}  {desc:66} expected {expected}{note}")
+    # The gate's own entry over a doctrine file holding a byte that is not UTF-8,
+    # in a scratch copy: it must refuse with exit 2, not end in a traceback.
+    import contextlib
+    import io
+    import tempfile
+
+    global NAMESPACES
+    held = NAMESPACES
+    code = None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "EGRESS.md"
+            bad.write_bytes(held["EG"].read_bytes() + b"\n\xff\n")
+            NAMESPACES = {**held, "EG": bad}
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = main(["--quiet"])
+    except Exception as exc:  # noqa: BLE001, a crash is the defect under test
+        code = type(exc).__name__
+    finally:
+        NAMESPACES = held
+    ok = code == 2
+    failures += 0 if ok else 1
+    cases_run = len(cases) + 1
+    if not quiet or not ok:
+        print(f"  {'refused' if ok else 'PASSED '}  {'the gate main() over a doctrine file that is not UTF-8':66} expected exit 2"
+              + ("" if ok else f", got {code}"))
     if failures:
         print(
             f"validate_doctrine --self-test: {failures} planted defect(s) were not refused. "
@@ -434,7 +475,7 @@ def self_test(quiet: bool = False) -> int:
         )
         return 1
     if not quiet:
-        print(f"validate_doctrine --self-test ok: {len(cases)} planted defects, {len(cases)} refused")
+        print(f"validate_doctrine --self-test ok: {cases_run} planted defects, {cases_run} refused")
     return 0
 
 
@@ -448,7 +489,7 @@ def main(argv: list[str]) -> int:
     if args.self_test:
         try:
             return self_test(quiet=args.quiet)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, CorpusUnreadable) as exc:
             print(f"REFUSED DOCTRINE_CORPUS_UNREADABLE\n  where: {exc}", file=sys.stderr)
             return 2
 
@@ -461,6 +502,16 @@ def main(argv: list[str]) -> int:
             "  what:  a governed doctrine file named in this tool does not exist\n"
             "  moves: create the file, or remove it from NAMESPACES in "
             "tools/validate_doctrine.py",
+            file=sys.stderr,
+        )
+        return 2
+    except CorpusUnreadable as exc:
+        print(
+            "REFUSED DOCTRINE_CORPUS_UNREADABLE\n"
+            f"  where: {exc}\n"
+            "  what:  a governed doctrine file exists and cannot be read as UTF-8 text, so no "
+            "criterion in it was checked\n"
+            "  moves: re-save the file as UTF-8; or restore it from HEAD with git restore",
             file=sys.stderr,
         )
         return 2

@@ -38,7 +38,12 @@ The server refuses any other bind address with BIND_REFUSED_LOCAL, and a
 them, with BIND_REFUSED_PORT. `--port 80` is refused before any socket exists,
 with BIND_REFUSED_DEFAULT_PORT: a browser leaves port 80 out of the Host and
 the Origin it sends, and the server names its port in both, so it would refuse
-every request its own page made (amendment 9.34).
+every request its own page made (amendment 9.34). The ingest reads the corpus
+file once and parses the bytes it checked: on LOCAL those bytes must be the
+blob HEAD holds at that path, so a writer between the check and the parse
+reaches nothing, and a line nested deeper than the JSON parser recurses is
+refused with ROW_SHAPE_INVALID rather than ending the command in a traceback
+(amendment 9.35).
 
 ## The showcase front end
 
@@ -114,8 +119,15 @@ CHRONOLOGY (3), Places is MAP (4), Tools is COLLECTION (5), Assessment is DRAFT
   `app/http/overlay.py` refuses a file inside the repository, the store or any
   git working tree, a key that is not a corpus placeholder, an email on a
   domain other than example.com, example.org or example.net, a number outside
-  555-0100 to 555-0199, and a handle that is the subject's plain first and
-  last name. It cannot tell an invented name or handle from a real person's,
+  555-0100 to 555-0199, digits beside a fictional number that are a run of
+  their own, and a handle that is the subject's plain first and last name.
+  Since amendment 9.35 it reads a run of digits joined by up to two characters
+  that are neither letters, digits nor line breaks as well as the runs it read
+  before, so an underscore, a slash or an en dash does not split a number, and
+  in a value, a label, a note or the subject's name a bare clock time such as
+  12:30:45 is refused as a date is; it opens only a regular file, never a pipe
+  or a device, reads no more than its size cap, and refuses a file nested past
+  the JSON parser's depth. It cannot tell an invented name or handle from a real person's,
   so the author of the file answers for every one in it, and in a case pack it
   does not read a phone number in another shape or one written as a JSON
   number.
@@ -165,6 +177,10 @@ CHRONOLOGY (3), Places is MAP (4), Tools is COLLECTION (5), Assessment is DRAFT
 - A state line on the canvas wraps and is never cut, so its consequence always
   prints. Only a selector's value is cut to the box; the INSPECTOR prints it in
   full.
+- A character XML 1.0 forbids, a control character other than tab, newline and
+  return, a lone surrogate, U+FFFE or U+FFFF, is drawn as U+FFFD in the SVG, so
+  a note holding one cannot make the document ill-formed and stop a browser
+  drawing the web. The INSPECTOR prints the stored text (amendment 9.35).
 - Every node is inert. Selecting one fills the INSPECTOR and collects nothing.
 - The Lineage Drawer's back chain carries `audit`, one row per step read oldest
   first: authorized, gate, collected, fetched, processed, proposed, asserted,
@@ -258,7 +274,10 @@ Content-Type is not application/json, alone or with charset=utf-8, is refused
 with CONTENT_TYPE_REFUSED. A header sent on more than one line is read as one
 value, its lines joined by a comma, which none of these rules admits, even when
 each line is admissible; a Content-Length sent on two lines gives no length, so
-that write is refused with BODY_REFUSED. Only spaces and tabs around the
+that write is refused with BODY_REFUSED. A body nested deeper than the JSON
+parser recurses is refused with BODY_REFUSED as not JSON: Python 3.12 and 3.13
+on Windows raise RecursionError for some 3,000 brackets, inside the 8 KiB cap,
+and the server answered SERVER_FAULT (amendment 9.35). Only spaces and tabs around the
 Content-Type's parts are ignored. A write that carries neither header, as a
 command-line client sends, is admitted on the cookie and the Content-Type: a
 page on another origin can send a POST without a preflight only as text/plain,
@@ -350,7 +369,8 @@ prints no traceback.
 The egress guard keeps case values out of a URL, a header, a title, a log line,
 an error body and a notice frame, and it compares what can carry a case value,
 and in most places not this server's own words (amendment 9.28). It holds every string of six
-characters or more that a case's payloads carry under a value key, a note's
+characters or more, and every bracketed placeholder of three or more whole,
+that a case's payloads carry under a value key, a note's
 text among them, and matches each as a substring, so a held value that is an
 ordinary word, such as static or Cookie, once matched a route's literal
 segments, a static file's name, a Content-Type, a header's name or a refusal's
@@ -410,7 +430,9 @@ fields the layer model requires of that subtype; the server mints the envelope
 under the session's `--analyst`, sends it through the same door as a corpus row
 (`tools/validate.py` by path, the store checks, one transaction) and publishes
 the notice, so a second tab learns of it without a reload. An unknown key or
-act is refused before the door; a code the validator fires comes back as
+act is refused before the door, and so is a text field holding a lone
+surrogate, which JSON can escape and UTF-8 cannot carry, with BODY_REFUSED
+naming the field (amendment 9.35); a code the validator fires comes back as
 ACT_REFUSED_BY_MODEL with the codes named, and nothing is written.
 
 - Enter promotes the item behind the selected selector node to an entity
@@ -568,7 +590,8 @@ interval whose last verification is older than three poll intervals by
 appending one SYSTEM_EVENT COVERAGE_INTERVAL through the door, with t_end at
 the last verification and the producer runner-watchdog (design 8.2 item 2,
 amendments 9.6 and 9.18). Without `--once` it sweeps every 60 seconds, or
-every `--every` seconds. The projector replaces the working row with the
+every `--every` seconds. `--now <ISO>` reads that instant as now and runs one
+sweep. The projector replaces the working row with the
 closed row, which the trigger then keeps immutable; nothing is updated in
 place. The command lives under runner because app imports nothing from runner.
 
@@ -613,8 +636,8 @@ the store's own `is_past` reads it. A held case past `retain_until` whose
 freeze is still in force is skipped and said so (RT-17). Every other held case
 past `retain_until` is stated as due with the pre-shred sequence of
 RETENTION.md section 9, and refused at its first step: the RT-13 finding check
-the kernel gate lists as PENDING (SWEEP_REFUSED_FINDING_CHECK_PENDING), then
-the shred, refused on LOCAL (SWEEP_REFUSED_LOCAL_STORE), refused while
+the kernel gate lists as PENDING (SWEEP_REFUSED_FINDING_CHECK_PENDING), which
+today refuses every due case, and, once that check passes, the shred, refused on LOCAL (SWEEP_REFUSED_LOCAL_STORE), refused while
 `policy/retention.yaml` carries no dated row (SWEEP_REFUSED_POLICY_UNRATIFIED),
 and refused after both because this draft holds no shred
 (SWEEP_REFUSED_SHRED_NOT_BUILT). The run then appends one SYSTEM_EVENT

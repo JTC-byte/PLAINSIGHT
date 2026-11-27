@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from pathlib import Path
 
 import yaml
@@ -34,6 +35,11 @@ def importers_of_app(roots) -> list[str]:
 
 
 def check_governed_trees_never_import_app(ctx):
+    # Each governed root must exist and tools/ must hold Python, so a renamed directory cannot turn this scan
+    # into a scan of nothing (the audit of 2026-11-26, C1-05).
+    missing = [d for d in GOVERNED if not (config.REPO_ROOT / d).is_dir()]
+    assert not missing, f"a governed root is not a directory, so the scan would read nothing there: {missing}"
+    assert any((config.REPO_ROOT / "tools").rglob("*.py")), "tools/ holds no Python, so the scan read nothing"
     roots = [config.REPO_ROOT / d for d in GOVERNED] + ctx.extra_roots
     assert importers_of_app(roots) == []
 
@@ -43,6 +49,10 @@ def break_planted_importer(ctx):
     root.mkdir()
     (root / "reader.py").write_text("from app.store import db\n", encoding="utf-8")
     ctx.extra_roots.append(root)
+
+
+def break_governed_root_renamed(ctx):
+    ctx.mp.setattr(sys.modules[__name__], "GOVERNED", ("toolz",) + GOVERNED[1:])
 
 
 def test_governed_trees_never_import_app(ctx):
@@ -108,6 +118,7 @@ def test_every_selector_in_one_sector(ctx):
 
 CONTROLS = [
     ("a planted module imports app", check_governed_trees_never_import_app, break_planted_importer),
+    ("a governed root renamed, so the scan reads nothing there", check_governed_trees_never_import_app, break_governed_root_renamed),
     ("a refusal quotes the payload", check_no_value_in_refusals_notices_or_files, break_refusal_quotes_the_payload),
     ("a sector table missing one key", check_every_selector_in_one_sector, break_sector_table_missing_a_key),
 ]

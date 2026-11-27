@@ -7,8 +7,9 @@ gate in one place instead of in every document that quotes the command. That is
 the pattern carried here.
 
 One thing is added, because this repository is at a different stage. ZMeta's
-checks all exist. Most of PLAINSIGHT's do not, because the artifacts they would
-check are not built. **A check that is not implemented is reported as PENDING and
+checks all exist. Seven of PLAINSIGHT's thirty-three entries do not pass as
+checks: four refuse as UNRATIFIED, one is STUB and two are PENDING, because the
+artifacts or stamps they read do not exist. **A check that is not implemented is reported as PENDING and
 never as a pass.** The failure this prevents is the one the program has already
 measured once: the Wave 0 `tools/validate_retention.py` was wired into the
 pre-commit hook and returned 0 while checking nothing, and it stayed harmless
@@ -57,6 +58,7 @@ tree.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -313,13 +315,15 @@ KERNEL_GATE = (
         "projections, rebuild and replay, the retention sweep's refusals, the loopback "
         "server, its routes, the egress guard and the notice stream, and the static "
         "front end, each over the must-pass corpus and claiming coverage rather than "
-        "correctness. app/tests/test_controls.py runs the paired negative controls (482 since "
-        "amendment 9.34 of 2026-11-26) "
+        "correctness. app/tests/test_controls.py runs the paired negative controls (505 since "
+        "amendment 9.35 of 2026-11-27) "
         "inside the suite and fails it when a check stays green with its mechanism "
         "removed. --tb=short keeps a failure to its assertion line. It took 11 "
         "minutes 19 seconds on the Windows 11 workstation with Python 3.14.0 on "
         "2026-11-17, so it is on this path, in make test and in CI, and not in the "
-        "pre-commit hook or make preflight (reading APP-R30)",
+        "pre-commit hook or make preflight (reading APP-R30). It runs with "
+        "PLAINSIGHT_REQUIRE_NODE=1 (ENTRY_ENV), so a check that runs JavaScript fails "
+        "rather than skips when node is not on PATH",
     ),
     (
         "authorization-disjointness",
@@ -470,9 +474,20 @@ def _named_path(cmd: list[str]) -> tuple[str, bool]:
     return cmd[1], (ROOT / cmd[1]).is_file()
 
 
-def run(argv: list[str]) -> tuple[int, str]:
+#: The environment an entry runs with beyond the caller's own. The app-tests
+#: entry sets PLAINSIGHT_REQUIRE_NODE=1, as CI's Application tests step does, so a
+#: check that runs JavaScript fails rather than skips when node is not on PATH.
+#: Without it the gate printed ok with every node-run check of
+#: app/tests/test_showcase.py skipped, on the path make validate-kernel and every
+#: local run take (the audit of 2026-11-26, C1-03). A plain pytest run of app/
+#: still skips them without node, as that file's docstring says.
+ENTRY_ENV = {"app-tests": {"PLAINSIGHT_REQUIRE_NODE": "1"}}
+
+
+def run(argv: list[str], extra_env: dict[str, str] | None = None) -> tuple[int, str]:
+    env = {**os.environ, **extra_env} if extra_env else None
     proc = subprocess.run(
-        argv, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        argv, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
@@ -546,7 +561,7 @@ def main(argv: list[str]) -> int:
             pending += 1
             print(f"  PENDING      {token:29} {note}")
             continue
-        code, out = run(cmd)
+        code, out = run(cmd, ENTRY_ENV.get(token))
         if state == STUB:
             stubbed += 1
             print(f"  STUB         {token:29} {note}")

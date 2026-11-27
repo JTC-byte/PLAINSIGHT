@@ -559,12 +559,27 @@ def _has_adjudication(target: str, index: Index, disposition: str, fields: dict 
 # ---------------------------------------------------------------------------
 
 
+class CorpusUnreadable(Exception):
+    """A corpus that is absent, not UTF-8, or holds a line that is not JSON. main refuses it with exit 2, as
+    the header promises; until the audit of 2026-11-26 (C2-05) each ended the run in a traceback and exit 1."""
+
+    def __init__(self, where: str, what: str):
+        super().__init__(where)
+        self.where, self.what = where, what
+
+
 def iter_jsonl(path: Path):
-    with open(path, "r", encoding="utf-8") as fh:
-        for n, line in enumerate(fh, 1):
-            line = line.strip()
-            if line:
-                yield n, json.loads(line)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for n, line in enumerate(fh, 1):
+                line = line.strip()
+                if line:
+                    try:
+                        yield n, json.loads(line)
+                    except (ValueError, RecursionError) as exc:
+                        raise CorpusUnreadable(f"{Path(path).as_posix()}:{n}", f"line {n} is not JSON ({type(exc).__name__})") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CorpusUnreadable(Path(path).as_posix(), f"the file could not be read ({type(exc).__name__})") from None
 
 
 def _refuse_empty_corpus(path: Path) -> None:
@@ -743,11 +758,31 @@ def self_test(pol: Policy, humans: set[str]) -> int:
         if rc != 1 or "REFUSED CORPUS_EMPTY" not in said or "tools/build_corpus.py" not in said:
             print(f"SELF-TEST FAIL an empty {label} corpus: not refused as CORPUS_EMPTY naming tools/build_corpus.py")
             failures += 1
+    # The entry itself over a corpus it cannot read: a line that is not JSON, a byte that is not UTF-8, and a line
+    # nested past the parser's depth (the second read of 2026-11-27, S6). Each must refuse as CORPUS_UNREADABLE
+    # with exit 2 (the audit of 2026-11-26, C2-05).
+    import tempfile
+
+    unreadable = (("a line that is not JSON", b"{\"event\": {}}\nnot json\n"), ("a byte that is not UTF-8", b"\xff\n"),
+                  ("a line nested past the parser's depth", b"[" * 50000 + b"\n"))
+    with tempfile.TemporaryDirectory() as tmp:
+        for label, data in unreadable:
+            bad = Path(tmp) / "corpus.jsonl"
+            bad.write_bytes(data)
+            err = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    rc = main(["--must-pass", str(bad), "--quiet"])
+            except Exception as exc:  # noqa: BLE001, a crash is the defect under test
+                rc = type(exc).__name__
+            if rc != 2 or "REFUSED CORPUS_UNREADABLE" not in err.getvalue():
+                print(f"SELF-TEST FAIL a corpus holding {label}: expected CORPUS_UNREADABLE and exit 2, got {rc}")
+                failures += 1
     if failures:
         return 1
     print(
         f"validate --self-test ok: {len(cases)} deliberate breaks, {len(cases)} caught; "
-        "an empty corpus of either kind refused, naming its writer"
+        "an empty corpus of either kind refused, naming its writer; an unreadable corpus refused with exit 2"
     )
     return 0
 
@@ -758,6 +793,20 @@ def self_test(pol: Policy, humans: set[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
+    try:
+        return _main(argv)
+    except CorpusUnreadable as exc:
+        _refuse(
+            "CORPUS_UNREADABLE",
+            exc.where,
+            f"{exc.what}, so no event in it was graded",
+            "for the two corpora, run python tools/build_corpus.py, their only writer, or restore the file from "
+            "git; for --file, give a UTF-8 JSONL file with one JSON object on each line",
+        )
+        return 2
+
+
+def _main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Validate PSE events against the generated schema and policy.")
     ap.add_argument("--file", help="a JSONL file of events, or of {event: ...} rows, treated as one case")
     ap.add_argument("--must-pass", nargs="?", const=str(MUST_PASS), help="grade the must-pass corpus")
