@@ -1,9 +1,9 @@
 """conformance/must-pass.jsonl ingested into a tmp store, counted.
 
-The brief states 44 rows in one case. The other counts below are what the
-store's projections make of that corpus, each derivable from the corpus by
-reading it: they claim coverage of the projection mechanism, not the truth of
-any identity in the fixture.
+The corpus tools/build_corpus.py generates holds 44 rows in one case. The
+other counts below are what the store's projections make of that corpus,
+each derivable from the corpus by reading it: they claim coverage of the
+projection mechanism, not the truth of any identity in the fixture.
 """
 
 from __future__ import annotations

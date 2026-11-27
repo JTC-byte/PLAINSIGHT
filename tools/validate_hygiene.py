@@ -22,6 +22,19 @@ is caught at the closeout or not at all. `--self-test` plants each word and
 asserts the refusal, so removing the check fails the test, which is design
 gate 1.
 
+One check reads every tracked YAML file for a key written twice in one
+mapping. PyYAML keeps the last of the two values and drops the first without a
+word, and every loader in this repository is PyYAML's, so a policy, a manifest
+or the selector registry holding a key twice passed every gate while the gate
+graded a value the file's author may not have meant (the handoff's known gap of
+2026-11-14). Since 2026-11-26 the key written twice is refused as
+`HYGIENE_YAML_KEY_REPEATED`, and `--self-test` plants one at the top of a
+document, one in a nested mapping and one beside a merge key, and asserts each
+refusal. A merge key `<<` is no repeat, and a file PyYAML loads that the check
+cannot read is refused as `HYGIENE_YAML_KEY_UNCHECKED` rather than passed. The
+file set is `git ls-files`, so the check needs git and PyYAML, and exits 2
+without either or on a tracked YAML file that is not UTF-8.
+
 Exit codes: 0 clean, 1 violations found, 2 the tree could not be read.
 """
 
@@ -29,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -41,7 +55,12 @@ except Exception:  # telemetry must never be able to break a gate
 ROOT = Path(__file__).resolve().parents[1]
 
 #: Governed prose. Everything here is Register 1.
-PROSE_GLOBS = ("*.md", "doctrine/*.md", "docs/*.md", "spec/*.md", "conformance/*.md")
+PROSE_GLOBS = (
+    "*.md", "doctrine/*.md", "docs/*.md", "spec/*.md", "conformance/*.md",
+    # Since 2026-11-26: the Markdown beside the code, which was checked by hand only (the handoff's known gap).
+    "app/*.md", "connectors/*/*.md", "conformance/connector-harness/*.md", "conformance/connector-harness/*/*.md",
+    "conformance/gate/*.md",
+)
 
 #: Files exempt from the voice gate, with the reason. `docs/` carries four
 #: documents moved in unchanged from before the repository existed, and
@@ -124,6 +143,98 @@ class Finding:
             f"  what:  {self.detail}\n"
             f"  moves: {self.moves}"
         )
+
+
+class Unreadable(Exception):
+    """The YAML check could not build its file set or load its parser, so it checked nothing."""
+
+
+def tracked_yaml() -> list[str]:
+    """Every tracked .yaml and .yml file, from the index by `git ls-files`."""
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "-z", "--", "*.yaml", "*.yml"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError as exc:
+        raise Unreadable(f"git could not be run ({exc}), so no YAML file was checked") from None
+    if proc.returncode != 0:
+        raise Unreadable("git ls-files failed, so no YAML file was checked: " + proc.stderr.strip()[:200])
+    return sorted(n for n in proc.stdout.split("\0") if n.strip())
+
+
+def yaml_key_findings(text: str, where: str) -> list[Finding]:
+    """Refuse a key written twice in one mapping of one YAML text, at the line of its second writing.
+
+    The same key in two different mappings, or in two documents of one stream, is no repeat, and a merge key
+    `<<` is not read as a key at all, and a value key `=` is read as the key "=". A text PyYAML cannot parse is left to the validator that
+    reads the file, which refuses it with its own code. A text PyYAML loads and this check cannot is refused as
+    HYGIENE_YAML_KEY_UNCHECKED, so a file the check could not read is never counted as clean.
+    """
+    try:
+        import yaml
+    except ImportError:
+        raise Unreadable("PyYAML is not installed, so no YAML file was checked") from None
+
+    found: list[Finding] = []
+
+    class RepeatLoader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            if key_node.tag == "tag:yaml.org,2002:value":
+                key = "="
+            else:
+                key = loader.construct_object(key_node, deep=True)
+            try:
+                marker = ("k", key)
+                hash(marker)
+            except TypeError:
+                marker = ("r", repr(key))
+            if marker in seen:
+                found.append(
+                    Finding(
+                        "HYGIENE_YAML_KEY_REPEATED",
+                        f"{where}:{key_node.start_mark.line + 1}",
+                        f"the key {str(key)[:60]!r} is written twice in one mapping. PyYAML keeps the last value "
+                        "and drops the first without a word, so every gate here would grade a value the reader "
+                        "may not see",
+                        "delete one of the two lines, or merge their values under the one key; if both are "
+                        "meant, give the second a key of its own",
+                    )
+                )
+            seen.add(marker)
+        return loader.construct_mapping(node, deep)
+
+    RepeatLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    try:
+        for _ in yaml.load_all(text, Loader=RepeatLoader):
+            pass
+    except yaml.YAMLError as exc:
+        try:
+            for _ in yaml.safe_load_all(text):
+                pass
+        except yaml.YAMLError:
+            return found
+        found.append(
+            Finding(
+                "HYGIENE_YAML_KEY_UNCHECKED",
+                where,
+                f"PyYAML loads this file and the repeated-key check could not read it ({str(exc)[:120]}), so "
+                "no key after the point it stopped was checked",
+                "rewrite the construct the check stopped at in plain mappings, or extend yaml_key_findings in "
+                "tools/validate_hygiene.py to read it, with a --self-test case",
+            )
+        )
+    return found
 
 
 def governed_prose() -> list[Path]:
@@ -319,6 +430,16 @@ def check() -> list[Finding]:
                 )
             )
 
+    # A YAML key written twice, in every tracked YAML file.
+    for rel in tracked_yaml():
+        path = ROOT / rel
+        if path.is_file():
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                raise Unreadable(f"{rel} is not UTF-8 ({exc.reason}), so its keys were not checked") from None
+            findings.extend(yaml_key_findings(text, rel))
+
     # Inventory reconcile, both directions. One direction finds half the drift.
     makefile = ROOT / "Makefile"
     if makefile.is_file():
@@ -392,6 +513,44 @@ def self_test() -> int:
     else:
         failures += 1
         print("  PASSED   a planted em dash, or its refusal does not name CLAUDE.md section 4 and say what it saw")
+    # A YAML key written twice, at the top of a document, in a nested mapping and beside a merge key, is refused
+    # at its second line; the same key in two mappings, in two documents of one stream, or merged in, passes.
+    for text, line in (("a: 1\nb: 2\na: 3\n", 3), ("top:\n  x: 1\n  y: 2\n  x: 4\n", 4),
+                       ("base: &b {x: 1}\nd:\n  <<: *b\n  y: 1\n  y: 2\n", 5), ("=: 1\n=: 2\n", 2)):
+        got = yaml_key_findings(text, "<planted>")
+        if len(got) == 1 and got[0].code == "HYGIENE_YAML_KEY_REPEATED" and got[0].where == f"<planted>:{line}":
+            print(f"  refused  a key written twice, at line {line}")
+        else:
+            failures += 1
+            print(f"  PASSED   a key written twice at line {line}  (expected one refusal there, got {len(got)})")
+    # The governed set reaches the Markdown beside the code, one file in each tree the globs of 2026-11-26 add.
+    reach = {p.relative_to(ROOT).as_posix() for p in governed_prose()}
+    beside = ("app/README.md", "connectors/sherlock/README.md", "conformance/connector-harness/README.md",
+              "conformance/connector-harness/must-fail/README.md", "conformance/gate/README.md")
+    missed = [rel for rel in beside if (ROOT / rel).is_file() and rel not in reach]
+    if missed:
+        failures += 1
+        print(f"  PASSED   the voice check does not reach {', '.join(missed)}")
+    else:
+        print(f"  ok       the voice check reaches the Markdown beside the code ({len(beside)} files)")
+    if yaml_key_findings("a: 1\nb:\n  a: 2\n---\na: 5\n", "<clean>"):
+        failures += 1
+        print("  REFUSED  one key in two mappings or two documents; the check is wider than its rule")
+    else:
+        print("  ok       one key in two mappings and two documents passes")
+    if yaml_key_findings("base: &b {x: 1}\nd:\n  <<: *b\n  x: 2\n", "<clean>"):
+        failures += 1
+        print("  REFUSED  a merge key and the key it overrides; the check reads a merge as a repeat")
+    else:
+        print("  ok       a merge key and the key it overrides pass")
+    # A text PyYAML loads and the repeat check cannot read, here a mapping that holds itself, is refused rather than
+    # counted as clean.
+    got = yaml_key_findings("a: &a\n  self: *a\n", "<loop>")
+    if [(f.code, f.where) for f in got] == [("HYGIENE_YAML_KEY_UNCHECKED", "<loop>")]:
+        print("  refused  a text PyYAML loads and the repeat check cannot read")
+    else:
+        failures += 1
+        print(f"  PASSED   a text PyYAML loads and the repeat check cannot read  (expected one UNCHECKED, got {len(got)})")
     if failures:
         print(
             f"validate_hygiene --self-test: {failures} case(s) were not refused as claimed. A gate "
@@ -401,7 +560,9 @@ def self_test() -> int:
         return 1
     print(
         f"validate_hygiene --self-test ok: {len(planted)} deliberate breaks, {len(planted)} refused, "
-        "and one clean sample passed; one planted em dash refused with its rule named"
+        "and one clean sample passed; one planted em dash refused with its rule named; four keys written "
+        "twice refused at their lines, and one key in two mappings and a merge key passed; a text the repeat "
+        "check cannot read refused; the voice check reaches the Markdown beside the code"
     )
     return 0
 
@@ -412,16 +573,21 @@ def main(argv: list[str]) -> int:
     ap.add_argument(
         "--self-test",
         action="store_true",
-        help="Plant each pre-commit-tense word in a handoff line and assert the refusal.",
+        help="Plant each pre-commit-tense word in a handoff line, an em dash, four keys written twice and a text it cannot read, "
+        "and assert each refusal.",
     )
     args = ap.parse_args(argv)
 
     if args.self_test:
-        return self_test()
+        try:
+            return self_test()
+        except Unreadable as exc:
+            print(f"REFUSED HYGIENE_TREE_UNREADABLE\n  what: {exc}", file=sys.stderr)
+            return 2
 
     try:
         findings = check()
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, Unreadable) as exc:
         print(f"REFUSED HYGIENE_TREE_UNREADABLE\n  what: {exc}", file=sys.stderr)
         return 2
 
@@ -445,7 +611,10 @@ def main(argv: list[str]) -> int:
 
     if not args.quiet:
         n = len(governed_prose())
-        print(f"validate_hygiene ok: {n} governed files, {len(VOICE_EXEMPT)} voice-exempt")
+        print(
+            f"validate_hygiene ok: {n} governed files, {len(VOICE_EXEMPT)} voice-exempt, "
+            f"{len(tracked_yaml())} YAML files with no key written twice"
+        )
         print("  not checked by any machine, and still rules: " + "; ".join(UNREACHED))
     return 0
 

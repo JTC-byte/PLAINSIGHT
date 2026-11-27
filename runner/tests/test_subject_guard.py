@@ -300,6 +300,39 @@ def test_a_class_outside_the_authorizable_set_refuses_at_step_3():
     assert (d.decided_at_step, d.basis) == (3, "class_unavailable")
 
 
+def test_each_half_of_the_step_3_class_clause_refuses_on_its_own():
+    """Step 3 refuses a class absent from the authorizable enum, an enum entry with no class member, and a member
+    whose v0_1 is not available, each on its own. The live policy's one class outside the enum, S5, is refused
+    by the incidental rule as well, and no class isolates the second or the third, so
+    S9 above refused under any one of them (the handoff's known gap); here each is planted in a copy of the
+    policy in memory, and the guard itself is not edited. Removing any one of the three tests from step 3 fails
+    this test: the first and the third then permit, and the second faults on a missing member."""
+    base = sg._yaml_load(sg.POLICY)
+    s2 = next(c for c in base["subject_authorization"]["classes"]["members"] if c["id"] == "S2")
+
+    def plant(in_enum, member):
+        doc = copy.deepcopy(base)
+        sa = doc["subject_authorization"]
+        if in_enum:
+            sa["authorizable_subject_class"]["enum"].append("S8")
+        if member is not None:
+            sa["classes"]["members"].append(member)
+        return doc
+
+    cases = {
+        "a member marked available, absent from the enum": plant(False, {**copy.deepcopy(s2), "id": "S8"}),
+        "an enum entry with no member": plant(True, None),
+        "an enum entry whose member is not available": plant(True, {**copy.deepcopy(s2), "id": "S8", "v0_1": "deferred"}),
+    }
+    with stamps(STAMPED):
+        assert sg.evaluate(request()).permits, "the baseline request must permit, or nothing below is proven"
+    for name, doc in cases.items():
+        with stamps(STAMPED), policy(doc):
+            d = sg.evaluate(request(rec=record(subject_class="S8")))
+        assert not d.permits and d.consequence != sg.GUARD_FAULT, name
+        assert (d.decided_at_step, d.basis) == (3, "class_unavailable"), name
+
+
 def test_a_pivot_whose_chain_starts_outside_the_record_refuses_at_step_4():
     """SS-5 and SS-9: an adjudicated chain rooted at a selector the record never named is not a pivot."""
     p = pol()

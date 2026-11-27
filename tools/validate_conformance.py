@@ -101,7 +101,8 @@ KERNEL_GATE = (
         "hygiene",
         [PY, "tools/validate_hygiene.py", "--quiet"],
         IMPLEMENTED,
-        "voice, table structure, citations against the artifact register, caps, and the handoff's tense",
+        "voice, table structure, citations against the artifact register, caps, the handoff's tense, and since "
+        "2026-11-26 a key written twice in one mapping of any tracked YAML file",
     ),
     (
         "doctrine-self-test",
@@ -126,7 +127,10 @@ KERNEL_GATE = (
         [PY, "tools/validate_hygiene.py", "--self-test", "--quiet"],
         IMPLEMENTED,
         "--self-test. Plants each pre-commit-tense word in a handoff line, asserts "
-        "each is refused, and passes one clean sample",
+        "each is refused, and passes one clean sample; since 2026-11-26 also plants an em dash, four keys "
+        "written twice and a text the repeat check cannot read, passes one key in two mappings and a merge key, "
+        "and asserts the governed set reaches the "
+        "Markdown beside the code",
     ),
     (
         "layer-model",
@@ -309,8 +313,8 @@ KERNEL_GATE = (
         "projections, rebuild and replay, the retention sweep's refusals, the loopback "
         "server, its routes, the egress guard and the notice stream, and the static "
         "front end, each over the must-pass corpus and claiming coverage rather than "
-        "correctness. app/tests/test_controls.py runs the paired negative controls (472 since "
-        "amendment 9.33 of 2026-11-25) "
+        "correctness. app/tests/test_controls.py runs the paired negative controls (482 since "
+        "amendment 9.34 of 2026-11-26) "
         "inside the suite and fails it when a check stays green with its mechanism "
         "removed. --tb=short keeps a failure to its assertion line. It took 11 "
         "minutes 19 seconds on the Windows 11 workstation with Python 3.14.0 on "

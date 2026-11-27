@@ -419,6 +419,19 @@ class Server(ThreadingHTTPServer):
 SERVER_CLASS = Server
 
 
+#: The port a browser leaves out of the Host and the Origin it sends for an http URL (RFC 9110 section 4.2.1).
+DEFAULT_HTTP_PORT = 80
+
+
+def check_port(port) -> None:
+    """BIND_REFUSED_DEFAULT_PORT for port 80, before any socket exists. A browser leaves the default port out of
+    Host and Origin, and `App.authorities` and `App.origins` name the port, so a server bound there refused
+    every request its own page made (the P6 read's A15, amendment 9.34). Admitting a Host without a port would
+    change the spellings the Host and Origin rules take, which amendment 9.27 leaves to the maintainer."""
+    if port == DEFAULT_HTTP_PORT:
+        raise Refusal("BIND_REFUSED_DEFAULT_PORT", f"port {port}")
+
+
 def bind_server(host: str, port: int, app: App) -> Server:
     """The server bound to (host, port), or BIND_REFUSED_PORT when the platform refuses the bind, as it does for a
     port another socket listens on. The detail names the port and the error's code, never the platform's message.
@@ -439,6 +452,7 @@ def make_server(store=None, host: str = "127.0.0.1", port: int = 0, analyst: str
     the page and /static/ serve, one of routes.UIS; the API is the same for both. `overlay`, showcase only, is a
     JSON file of fictional display stand-ins read once and served as /static/overlay.json (app/http/overlay.py)."""
     check_bind(host)
+    check_port(port)
     if ui not in routes.UIS:
         raise ValueError(f"ui must be one of {', '.join(sorted(routes.UIS))}")
     if overlay is not None and ui != "showcase":
@@ -471,7 +485,10 @@ def stop(server) -> None:
 
 
 def refusal_body(refusal: Refusal) -> bytes:
-    """An error body: the code, the governed text, and nothing from the request."""
+    """An error body: the code, the governed text, its rule and moves, and the refusal's detail when it carries one.
+    The server builds every detail, which names a route, a field, a header or a key; one echoes the first eight
+    characters of a member id the request sent (ACT_MEMBER_KIND_REFUSED in app/http/acts.py). The response guard
+    compares the whole body before it is sent."""
     c = REFUSALS[refusal.code]
     body = {"refused": refusal.code, "text": Refusal(refusal.code).render(), "rule": c.rule, "moves": list(c.moves)}
     if refusal.detail:
@@ -482,6 +499,25 @@ def refusal_body(refusal: Refusal) -> bytes:
 class Handler(BaseHTTPRequestHandler):
     server_version = "PLAINSIGHT"
     sys_version = ""
+    #: The version a request is read as until its request line names one. The standard library's default,
+    #: HTTP/0.9, made the answer to every request line it refuses a bare body, with no status line and none of
+    #: the security headers (the P6 read's A16, amendment 9.34).
+    default_request_version = "HTTP/1.0"
+
+    def parse_request(self):
+        """The standard library's parse, after refusing a request line of two words or one whose last word is
+        HTTP/0.9. The standard library reads either as HTTP/0.9 and answers with the body alone, with no status
+        line and no header, the security headers among them (the P6 read's A16). Each is refused as
+        REQUEST_MALFORMED, 400, over HTTP/1.0, before any header is read, and the connection closes (amendment
+        9.34). The match is exact: a version the standard library reads as 0.9 but writes otherwise, such as
+        HTTP/00.9, is kept as written and already answered with a status line. No browser sends such a line."""
+        words = str(self.raw_requestline, "iso-8859-1").rstrip("\r\n").split()
+        if len(words) == 2 or words[-1:] == ["HTTP/0.9"]:
+            self.command, self.request_version = None, self.default_request_version
+            self.close_connection = True
+            self.send_error(400)
+            return False
+        return super().parse_request()
 
     # -- the stdlib's logging, silenced: it writes the request line --------
 

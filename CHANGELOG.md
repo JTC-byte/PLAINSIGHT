@@ -22,6 +22,40 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-26. Phase 1's first batch: a request line with no version is refused with the security headers, and port 80 before a socket (amendment 9.34); a YAML key written twice is refused; six controls pin the guard's compared half.**
+
+  **What changed.** A request line of two words, or one whose last word is
+  HTTP/0.9, is refused as REQUEST_MALFORMED, 400, and every request line of
+  words the standard library refuses is answered over HTTP/1.0 with a status
+  line and the security headers, where each was a bare body. `--port 80` is
+  refused with the new BIND_REFUSED_DEFAULT_PORT before any socket exists. The hygiene gate
+  refuses a key written twice in one mapping of any tracked YAML file
+  (HYGIENE_YAML_KEY_REPEATED), refuses a file it loads and cannot read
+  (HYGIENE_YAML_KEY_UNCHECKED), and reaches five READMEs beside the code. New
+  tests pin the egress guard's compared half and each half of the subject
+  guard's step-3 class clause. Three test texts cite the repository in place
+  of the design brief, and `refusal_body`'s docstring is corrected.
+
+  **Which surfaces moved.** `app/http/server.py`, `app/refusals.py`,
+  `app/tests/test_http.py`, `app/tests/test_corpus.py`,
+  `app/tests/test_store.py`, `runner/tests/test_subject_guard.py`,
+  `tools/validate_hygiene.py`, the app-tests note in
+  `tools/validate_conformance.py`, `app/README.md`,
+  `docs/PLAINSIGHT-design.md` (9.34), the handoff, the worklog and its
+  archive, this file.
+
+  **Validation.** 482 paired controls, ten more; 23 subject-guard tests, one
+  more, with three mutants of its clause seen failing in memory; the hygiene
+  self-test gains five YAML cases, two clean cases and a reach case, and
+  fails under the old globs and with the merge key read as a key. A second
+  model read the diff before the commit, and its fixes again after them. The
+  kernel gate and the hook ran on the staged tree under the heavy-run lock.
+
+  **What did not change.** No doctrine, schema, ontology, policy, generated
+  file or stored row, and `runner/subject_guard.py` is not edited. No
+  KERNEL_GATE entry, Makefile target or hook command is added. Every
+  validator refuses what it refused before; the hygiene gate refuses more.
+
 - **2026-11-25. The audit's fixes: a target the standard library cannot split is refused as no route, and five validator refusals name what was refused and the legal moves (amendment 9.33).**
 
   **What changed.** A request target `urllib.parse.urlsplit` refuses is

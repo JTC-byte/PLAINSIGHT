@@ -456,7 +456,7 @@ def check_deep_dive_refuses_and_writes_nothing(ctx):
     assert r.status == 409, "the deep dive was not refused"
     out = r.json()
     assert out["refused"] == "DEEP_DIVE_NOT_DISPATCHED" and out["state"] == "NOT DISPATCHED"
-    assert out["text"].startswith(NOT_DISPATCHED), "the refusal is not the brief's consequence text"
+    assert out["text"].startswith(NOT_DISPATCHED), "the refusal is not the consequence text of amendment 9.11"
     assert "LOCAL executes no connector (EG-1)" in out["text"]
     ctx.mp.setattr(acts, "GATE", config.REPO_ROOT / "app" / "http" / "acts.py")
     r = c.send("POST", f"{API}/deep-dives", body)
@@ -2328,6 +2328,44 @@ def break_port_range_left_to_main(ctx):
     ctx.mp.setattr(server, "bind_server", bind)
 
 
+def check_port_80_is_refused_before_a_socket(ctx):
+    """--port 80 is refused with BIND_REFUSED_DEFAULT_PORT before any socket exists, and the serve command exits 1
+    with its moves and no traceback (the P6 read's A15, amendment 9.34). A browser leaves port 80 out of Host and
+    Origin, so a server bound there refused every request its own page made."""
+    import contextlib
+    import io
+
+    from app import __main__ as cli
+    from app import refusals
+
+    built = []
+    real = server.SERVER_CLASS
+    ctx.mp.setattr(server, "SERVER_CLASS", lambda *a, **k: built.append(a) or real(*a, **k))
+    root = corpus_copy(ctx)
+    refused = refusal_of(server.make_server, root, port=80, analyst="analyst-example")
+    assert (refused.code, refused.detail) == ("BIND_REFUSED_DEFAULT_PORT", "port 80"), \
+        f"port 80 was refused as {refused.code} {refused.detail!r}"
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        code = cli.main(["serve", "--store", str(root), "--analyst", "analyst-example", "--port", "80"])
+    text = err.getvalue()
+    assert code == 1 and text.startswith("Refused BIND_REFUSED_DEFAULT_PORT: ") and "Traceback" not in text, \
+        f"port 80 exited {code}: {text!r}"
+    assert all(move in text for move in refusals.REFUSALS["BIND_REFUSED_DEFAULT_PORT"].moves), \
+        f"the refused port's line leaves out a move: {text!r}"
+    assert built == [], "a socket was built for port 80 before the refusal"
+
+
+def break_port_80_bound(ctx):
+    """make_server as it was before amendment 9.34: port 80 binds, and every browser request is then refused."""
+    ctx.mp.setattr(server, "check_port", lambda port: None)
+    ctx.mp.setattr(server, "bind_server", lambda host, port, app, real=server.bind_server: real(host, 0, app))
+
+
+def test_port_80_is_refused_before_a_socket(ctx):
+    check_port_80_is_refused_before_a_socket(ctx)
+
+
 def test_a_port_outside_the_range_is_refused(ctx):
     check_a_port_outside_the_range_is_refused(ctx)
 
@@ -3099,7 +3137,15 @@ def check_response_guard_replaces(ctx):
     def leaky_error(app, params, query, body):
         return routes.Response(404, "application/json; charset=utf-8", json.dumps({"x": value}).encode(), {})
 
+    def leaky_detail(app, params, query, body):
+        raise server.Refusal("BODY_REFUSED", f"field {value}")
+
+    def leaky_content_type(app, params, query, body):
+        return routes.Response(200, f"application/json; charset=utf-8; note={value}", b"{}", {})
+
     ctx.mp.setitem(routes.HANDLERS, "header", leaky_header)
+    ctx.mp.setitem(routes.HANDLERS, "dossier", leaky_detail)
+    ctx.mp.setitem(routes.HANDLERS, "collection", leaky_content_type)
     ctx.mp.setitem(routes.HANDLERS, "coverage", leaky_location)
     ctx.mp.setitem(routes.HANDLERS, "keymap", leaky_title)
     ctx.mp.setitem(routes.HANDLERS, "cases", leaky_error)
@@ -3112,8 +3158,15 @@ def check_response_guard_replaces(ctx):
     r = c.get("/api/cases")
     assert r.status == 500 and r.json()["refused"] == "EGRESS_GUARD_REPLACED"
     assert value.encode() not in b"".join(x.body for x in (r,))
+    # The half of the guard that is still compared (the second read's S1 of 2026-11-18): a refusal's detail, a
+    # Content-Type that is not one of the server's own and a Set-Cookie that is not the launch's session cookie.
+    r = c.get(f"{API}/dossier")
+    assert r.status == 500 and r.json()["refused"] == "EGRESS_GUARD_REPLACED", "a refusal whose detail holds a held value was sent"
+    assert value.encode() not in r.body
+    r = c.get(f"{API}/collection")
+    assert r.status == 200 and r.header("Content-Type") is None, "a Content-Type carrying a held value was sent"
     counts = c.app.guard.counts()
-    assert counts == {"Location": 1, "error body": 1, "header": 1, "title": 1}, counts
+    assert counts == {"Location": 1, "error body": 2, "header": 2, "title": 1}, counts
     ctx.mp.setattr(notices, "valid", lambda notice: True)
     assert c.app.hub.publish({"seq": 1, "kind": "case", "case_id": CASE, "ids": [CASE], "note": value}) is False
     assert c.app.hub.drop_counts() == {"guard": 1}, "a notice carrying a held value was not dropped by the guard"
@@ -3129,6 +3182,20 @@ def break_response_guard_removed(ctx):
 
     ctx.mp.setattr(guard_mod.Guard, "scan_request", request_only)
     ctx.mp.setattr(guard_mod.Guard, "scan", lambda self, text: False)
+
+
+def break_refusal_detail_not_compared(ctx):
+    ctx.mp.setattr(server, "refusal_variable_text", lambda refusal: "")
+
+
+def break_any_content_type_exempt(ctx):
+    real = server.server_header_value
+    ctx.mp.setattr(server, "server_header_value", lambda app, name, value: name.lower() == "content-type" or real(app, name, value))
+
+
+def break_any_set_cookie_exempt(ctx):
+    real = server.server_header_value
+    ctx.mp.setattr(server, "server_header_value", lambda app, name, value: name.lower() == "set-cookie" or real(app, name, value))
 
 
 def test_response_guard_replaces(ctx):
@@ -3230,6 +3297,66 @@ def test_the_server_words_are_no_held_values(ctx):
     check_the_server_words_are_no_held_values(ctx)
 
 
+#: A made-up word of lowercase letters, which a {view} and a {file} segment admit, and no view or file is named.
+HELD_WORD = "quillfeather"
+
+
+class _Everything:
+    """A collection that holds every value, so a break can read every view word or every file as the server's own."""
+
+    def __contains__(self, item) -> bool:
+        return True
+
+
+def check_the_guard_compares_the_parts_it_names(ctx):
+    """The parts of a request target the egress guard still compares, each with a held word of lowercase letters
+    (the second read's S1 of 2026-11-18): a {view} value that is no view, a {file} value that names no static
+    file, and a target that holds a fragment, which is compared whole. A query key a route does not take is not
+    planted: routes.parse_query refuses every such key, so query_refused sends that target whole before the
+    per-key branch of routes.request_parts is reached."""
+    from app import config
+
+    ctx.mp.setattr(config, "LOCAL_ACTS", True)
+    c = Client(ctx)
+    c.login()
+    r = c.send("POST", f"{API}/acts", {"act": "NOTE", "target": UNVERIFIED_CLAIM, "text": HELD_WORD})
+    assert r.status == 201, f"the note did not land, so this check proves nothing: {r.status} {r.body!r}"
+    assert c.get("/api/cases").status == 200
+    assert c.app.guard.scan(HELD_WORD), "the guard does not hold the note's text, so this check proves nothing"
+    for target, part in ((f"/c/{CASE}/{HELD_WORD}", "a view"), (f"/static/{HELD_WORD}.js", "a file"), (f"{API}/web#{HELD_WORD}", "a fragment")):
+        r = c.get(target)
+        assert (r.status, r.json().get("refused")) == (400, "REQUEST_VALUE_REFUSED"), (
+            f"a held value sent as {part} was not refused: {r.status} {r.body[:80]!r}")
+        assert HELD_WORD.encode() not in r.body
+    assert c.app.guard.counts() == {"request": 3}, c.app.guard.counts()
+
+
+def break_view_values_not_compared(ctx):
+    ctx.mp.setattr(routes, "VIEW_WORDS", _Everything())
+
+
+def break_file_values_not_compared(ctx):
+    real = routes.request_parts
+    ctx.mp.setattr(routes, "request_parts", lambda target, files: real(target, _Everything()))
+
+
+def break_whole_target_not_compared(ctx):
+    """A target that names a scheme, a host or a fragment yields no part, so nothing of it is compared."""
+    from urllib.parse import urlsplit
+
+    real = routes.request_parts
+
+    def parts(target, files):
+        split = urlsplit(target)
+        return [] if (split.scheme or split.netloc or split.fragment) else real(target, files)
+
+    ctx.mp.setattr(routes, "request_parts", parts)
+
+
+def test_the_guard_compares_the_parts_it_names(ctx):
+    check_the_guard_compares_the_parts_it_names(ctx)
+
+
 def check_get_store_is_query_only(ctx):
     import sqlite3
 
@@ -3276,7 +3403,8 @@ def _raw_request(c: Client, data: bytes) -> bytes:
 
 
 def _refused_code(raw: bytes) -> str:
-    """The refusal code of a raw response. A request the stdlib reads as HTTP/0.9 gets a bare body."""
+    """The refusal code of a raw response, read from a bare body too, which every refused request line got before
+    amendment 9.34 made the default version HTTP/1.0."""
     body = raw.split(b"\r\n\r\n", 1)[1] if raw.startswith(b"HTTP/") else raw
     return json.loads(body.decode("utf-8"))["refused"]
 
@@ -3302,6 +3430,57 @@ def break_stdlib_rejections_read_as_no_route(ctx):
 
 def test_stdlib_rejections_name_their_cause(ctx):
     check_stdlib_rejections_name_their_cause(ctx)
+
+
+def check_a_request_line_with_no_version_is_refused_with_the_headers(ctx):
+    """A request line of two words, or one whose last word is HTTP/0.9, which the standard library reads as
+    HTTP/0.9 and answers with the body alone, is refused as REQUEST_MALFORMED, 400, over HTTP/1.0, and every
+    request line the standard library refuses is answered with a status line and every security header (the P6
+    read's A16, amendment 9.34). Before, a GET of either shape was served as a bare body with no status line and
+    none of the headers, and each refused line was answered the same way."""
+    c = Client(ctx)
+    host = f"Host: 127.0.0.1:{c.port}\r\n".encode()
+    for line in (b"GET /api/cases\r\n", b"POST /api/cases\r\n", b"GET / HTTP/a.b\r\n", b"GET\r\n",
+                 b"GET / HTTP/1.0 extra\r\n", b"GET /api/cases HTTP/0.9\r\n", b"BREW /pot HTTP/0.9\r\n",
+                 b"GET / extra HTTP/0.9\r\n"):
+        raw = _raw_request(c, line + host + b"\r\n")
+        assert raw.startswith(b"HTTP/1.0 400 "), f"{line!r} was not answered 400 over HTTP/1.0: {raw[:40]!r}"
+        head = raw.split(b"\r\n\r\n", 1)[0].decode("latin-1").lower()
+        for name in server.SECURITY_HEADERS:
+            assert f"\r\n{name.lower()}: " in head, f"the answer to {line!r} carries no {name}"
+        assert _refused_code(raw) == "REQUEST_MALFORMED", f"{line!r} was refused as {_refused_code(raw)}"
+
+
+def break_default_version_09(ctx):
+    """The standard library's default version, HTTP/0.9, as before amendment 9.34."""
+    ctx.mp.setattr(server.Handler, "default_request_version", "HTTP/0.9")
+
+
+def break_two_words_parsed(ctx):
+    """A request line of two words parsed by the standard library, as before amendment 9.34."""
+    from http.server import BaseHTTPRequestHandler
+
+    ctx.mp.setattr(server.Handler, "parse_request", BaseHTTPRequestHandler.parse_request)
+
+
+def break_named_09_parsed(ctx):
+    """A request line that names HTTP/0.9 parsed by the standard library, as a parse refusing two words alone
+    would leave it."""
+    from http.server import BaseHTTPRequestHandler
+
+    def parse_request(self):
+        if len(str(self.raw_requestline, "iso-8859-1").split()) == 2:
+            self.command, self.request_version = None, self.default_request_version
+            self.close_connection = True
+            self.send_error(400)
+            return False
+        return BaseHTTPRequestHandler.parse_request(self)
+
+    ctx.mp.setattr(server.Handler, "parse_request", parse_request)
+
+
+def test_a_request_line_with_no_version_is_refused_with_the_headers(ctx):
+    check_a_request_line_with_no_version_is_refused_with_the_headers(ctx)
 
 
 def check_a_target_urlsplit_refuses_is_no_route(ctx):
@@ -3578,6 +3757,18 @@ CONTROLS = [
     ("state lines cut to the box", check_state_lines_never_cut, break_state_lines_cut),
     ("the guard never reloads", check_guard_follows_out_of_process_ingest, break_guard_never_reloads),
     ("the response guard removed", check_response_guard_replaces, break_response_guard_removed),
+    # the second read's S1 of 2026-11-18, the half of the guard still compared
+    ("a refusal's detail not compared", check_response_guard_replaces, break_refusal_detail_not_compared),
+    ("any Content-Type exempt", check_response_guard_replaces, break_any_content_type_exempt),
+    ("any Set-Cookie exempt", check_response_guard_replaces, break_any_set_cookie_exempt),
+    ("a view's value not compared", check_the_guard_compares_the_parts_it_names, break_view_values_not_compared),
+    ("a file's value not compared", check_the_guard_compares_the_parts_it_names, break_file_values_not_compared),
+    ("a target with a fragment not compared", check_the_guard_compares_the_parts_it_names, break_whole_target_not_compared),
+    # the P6 read's A16 and A15's other half, built on 2026-11-26 (amendment 9.34)
+    ("the default version HTTP/0.9", check_a_request_line_with_no_version_is_refused_with_the_headers, break_default_version_09),
+    ("a two-word request line parsed", check_a_request_line_with_no_version_is_refused_with_the_headers, break_two_words_parsed),
+    ("a request line naming HTTP/0.9 parsed", check_a_request_line_with_no_version_is_refused_with_the_headers, break_named_09_parsed),
+    ("port 80 bound", check_port_80_is_refused_before_a_socket, break_port_80_bound),
     ("query_only removed", check_get_store_is_query_only, break_query_only_removed),
     ("stdlib rejections read as no route", check_stdlib_rejections_name_their_cause, break_stdlib_rejections_read_as_no_route),
     ("digits checked by isdigit", check_unicode_digits_refused, break_digits_by_isdigit),

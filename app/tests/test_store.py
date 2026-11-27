@@ -102,7 +102,7 @@ def ddl_tables(text: str) -> dict[str, list[str]]:
 def check_ddl_parity(ctx):
     lite = ddl_tables(read_ddl(db.DDL_SQLITE))
     pg = ddl_tables(read_ddl(db.DDL_POSTGRES))
-    assert len(lite) == 12, "the brief's twelve tables"
+    assert len(lite) == 12, "the SQLite DDL does not declare its twelve tables"
     assert set(lite) == set(pg)
     for table in lite:
         assert lite[table] == pg[table], f"{table} differs between the dialects"

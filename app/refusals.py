@@ -266,6 +266,15 @@ REFUSALS: dict[str, Code] = {
             "pass --host 127.0.0.1",
         ),
         _c(
+            "BIND_REFUSED_DEFAULT_PORT",
+            "port 80, which a browser leaves out of the Host and the Origin it sends, so the server would refuse "
+            "every request its own page makes; nothing was bound",
+            "docs/PLAINSIGHT-design.md amendments 9.12, 9.27 and 9.34: a request names this server in Host with "
+            "its port, and a write's Origin is this server's origin with its port",
+            "omit --port, which takes a free port",
+            "pass --port and a port other than 80",
+        ),
+        _c(
             "BIND_REFUSED_PORT",
             "a port the server could not bind on 127.0.0.1, because the platform refused the bind, as it "
             "does for a port another socket listens on or the system reserves, so nothing was served",

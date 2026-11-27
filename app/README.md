@@ -35,7 +35,10 @@ free port and prints two URLs per case: the landing view, which is DOSSIER, and
 the web focused on the seed. Open the web URL in a browser on the same machine.
 The server refuses any other bind address with BIND_REFUSED_LOCAL, and a
 `--port` the platform refuses to bind, one another server listens on among
-them, with BIND_REFUSED_PORT.
+them, with BIND_REFUSED_PORT. `--port 80` is refused before any socket exists,
+with BIND_REFUSED_DEFAULT_PORT: a browser leaves port 80 out of the Host and
+the Origin it sends, and the server names its port in both, so it would refuse
+every request its own page made (amendment 9.34).
 
 ## The showcase front end
 
@@ -47,6 +50,12 @@ on another port:
 ```
 python -m app serve --store %LOCALAPPDATA%\plainsight --analyst analyst-example --port 60542 --ui showcase
 ```
+
+A pinned `--port` serves at an origin the browser profile may already hold
+state for: a service worker or stored data another app left on
+`http://127.0.0.1:60542` outlives that app and applies to this page (the P6
+read's A13). The default, a free port per launch, makes this unlikely. Nothing
+in the server clears such state.
 
 The showcase draws the seed as a profile page in the idiom of the 2026-11-02
 social-platform pass: a profile header, seven tabs and one Lineage Drawer. Each
@@ -312,7 +321,11 @@ refuses a restart on the port while the port's last connections wait out
 TIME_WAIT. SO_REUSEPORT is off everywhere. A `--port` the platform refuses to
 bind is refused with BIND_REFUSED_PORT, and the serve command exits 1; so is a
 `--port` outside 0 to 65535, which the standard library refuses with an
-OverflowError rather than an OSError (amendment 9.28). On
+OverflowError rather than an OSError (amendment 9.28). A request line of two
+words, or one whose last word is HTTP/0.9, which the standard library reads as
+HTTP/0.9 and would answer with the body alone, is refused as REQUEST_MALFORMED,
+400, and every request line of words the standard library refuses is answered
+over HTTP/1.0 with a status line and the security headers (amendment 9.34). On
 Windows and on Linux the platform refuses a TCP port at 127.0.0.1 that another
 socket listens on or holds bound with no option. It binds a port held, on
 Linux, only by a socket bound with SO_REUSEADDR and not listening, and, on
