@@ -17,14 +17,17 @@ jobs:
       # commit body and pass a trailer anywhere below the tip.
       # Pinned to the Node 24 majors. GitHub removes Node 20 from the runners on
       # 2026-09-16, and checkout@v4 and setup-python@v5 both run on it, so the
-      # older pins stop working rather than warning.
+      # older pins stop working rather than warning. Each is pinned by the commit
+      # its release tag names, which on 2026-11-28 is also the commit its major
+      # tag names, so a moved tag cannot change what runs; tools/validate_hygiene.py
+      # refuses a uses: line pinned any other way (R3-17, amendment 9.38).
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 

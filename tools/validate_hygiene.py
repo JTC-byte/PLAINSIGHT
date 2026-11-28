@@ -57,6 +57,21 @@ cited it, and a citation under that name is checked where it stands now, so
 the measurements keep their words and a typo under an old name is still
 refused.
 
+Since 2026-11-28 (amendment 9.38) every action a tracked `.yml` or `.yaml` file
+under `.github/` names, at a job, a job's step or a composite action's step, is
+a 40-hex commit with its release written after it, as
+`owner/repo@<sha> # v1.2.3`, an image digest for a container action, or a `./`
+path in this repository. A tag or a branch can name other code on another day,
+so a workflow that names one runs whatever it names on the day of the run; a
+commit cannot. The actions are read from the YAML parse, and each must also be
+written as a block-style `uses:` line, where the commit and the comment are
+read: any other spelling is refused as `HYGIENE_ACTION_UNPINNED` at its line,
+or as `HYGIENE_ACTION_UNREAD` when the line is not block style (the audit of
+2026-11-24, R3-17). The comment is read for its form; whether it names the
+release the commit is, is not checked. An `action.yml` outside `.github/` is not
+read. `--self-test` plants each refused form and drives `check()` to show the
+scan is called on the workflows.
+
 Exit codes: 0 clean, 1 violations found, 2 the tree could not be read.
 """
 
@@ -401,6 +416,105 @@ def yaml_key_findings(text: str, where: str) -> list[Finding]:
     return found
 
 
+#: A block-style `uses:` line: the action it names, and the rest of the line. A commented-out line opens with `#`
+#: and is not read.
+USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)['\"]?(.*)$")
+#: owner/repo, or owner/repo/path, at a full 40-hex commit in lower case, and nothing after it.
+PINNED_RE = re.compile(r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}\Z")
+#: A container action pinned by its image digest.
+DOCKER_PINNED_RE = re.compile(r"\Adocker://[^@\s]+@sha256:[0-9a-f]{64}\Z")
+#: The release the commit is, written after it: `# v5`, `# v5.1.0`, `# v6.3.0-beta.1`.
+VERSION_COMMENT_RE = re.compile(r"\A\s+#\s*v\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?\s*\Z")
+ACTION_PIN_MOVES = (
+    "pin it to the 40-hex commit its release tag names, in lower case, read with "
+    "`gh api repos/OWNER/REPO/git/ref/tags/TAG` (peel an annotated tag through git/tags), and write the release "
+    "after it as `# vX.Y.Z`; a container action takes `docker://IMAGE@sha256:DIGEST # vX.Y.Z`; an action kept in "
+    "this repository is named by its ./ path"
+)
+ACTION_UNREAD_MOVES = (
+    "write it as one block-style line, `uses: owner/repo@<40-hex commit> # vX.Y.Z`, under its step or job, so the "
+    "release beside the commit can be read"
+)
+
+
+def _uses_values(doc) -> list[str]:
+    """The `uses` values GitHub reads: a job's reusable workflow, a job's steps, and a composite action's steps.
+    A key named uses anywhere else, under with: or env:, is not an action and is not returned."""
+    found: list[str] = []
+    if not isinstance(doc, dict):
+        return found
+    steps = []
+    jobs = doc.get("jobs")
+    if isinstance(jobs, dict):
+        for job in jobs.values():
+            if isinstance(job, dict):
+                if "uses" in job:
+                    found.append(job["uses"])
+                if isinstance(job.get("steps"), list):
+                    steps += job["steps"]
+    runs = doc.get("runs")
+    if isinstance(runs, dict) and isinstance(runs.get("steps"), list):
+        steps += runs["steps"]
+    found += [s["uses"] for s in steps if isinstance(s, dict) and "uses" in s]
+    return found
+
+
+def action_pin_findings(text: str, rel: str) -> list[Finding]:
+    """Refuse each action a workflow or action file names by anything but a commit with its release beside it (R3-17).
+
+    What GitHub reads is the YAML: the file is parsed, and each `uses` value at a job, a job's step or a composite
+    action's step is an action. The release comment lives only in the text, so each such value must also be written
+    as a block-style `uses:` line this scan reads, where its commit and its comment are checked; a value written in
+    another form, a flow mapping, a quoted key, a key spaced before its colon, the value on the next line, is
+    refused as unread rather than passed. A block-style line whose value the parse does not place at a job or a
+    step, inside a run block or under with:, is no action and is not refused. The match is by value, not by place:
+    such a line carrying an action's value and a release comment stands in for the action's own line, so the
+    block-style rule and the comment are taken from it, while the commit is checked on every path. A value reached
+    through a YAML alias counts once more than its lines, and is refused as unread."""
+    import yaml
+
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        first = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        return [Finding("HYGIENE_ACTION_UNCHECKED", rel,
+                        f"the file does not parse as YAML ({first}), so the actions it names were not read. rule: "
+                        "amendment 9.38", "fix the YAML; GitHub refuses a workflow it cannot parse")]
+    wanted: dict[str, int] = {}
+    for value in _uses_values(doc):
+        key = value if isinstance(value, str) else repr(value)
+        wanted[key] = wanted.get(key, 0) + 1
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        m = USES_RE.match(line)
+        if not m or not wanted.get(m.group(1)):
+            continue
+        target, rest = m.group(1), m.group(2)
+        wanted[target] -= 1
+        if target.startswith("./"):
+            continue
+        if (PINNED_RE.match(target) or DOCKER_PINNED_RE.match(target)) and VERSION_COMMENT_RE.match(rest):
+            continue
+        if PINNED_RE.match(target) or DOCKER_PINNED_RE.match(target):
+            why = "a commit with no release written after it as `# vX.Y.Z`, so a reader cannot tell which release runs"
+        else:
+            why = ("a tag, a branch, or a commit not written as 40 lower-case hex digits and nothing more, which can "
+                   "name other code on another day, so the job runs whatever it names on the day of the run")
+        out.append(Finding("HYGIENE_ACTION_UNPINNED", f"{rel}:{n}",
+                           f"`uses: {target}` names its action by {why}. rule: the audit of 2026-11-24, R3-17, "
+                           "amendment 9.38", ACTION_PIN_MOVES))
+    for value, left in sorted(wanted.items()):
+        for _ in range(left):
+            out.append(Finding("HYGIENE_ACTION_UNREAD", rel,
+                               f"`uses: {value}` is written in a form this check reads only through the YAML parse, "
+                               "so the release beside its commit cannot be read. rule: amendment 9.38",
+                               ACTION_UNREAD_MOVES))
+    return out
+
+
+ACTION_COUNTS = {"files": 0, "actions": 0}
+
+
 def governed_prose() -> list[Path]:
     seen: dict[Path, None] = {}
     for pattern in PROSE_GLOBS:
@@ -611,6 +725,22 @@ def check() -> list[Finding]:
                 raise Unreadable(f"{rel} is not UTF-8 ({exc.reason}), so its keys were not checked") from None
             findings.extend(yaml_key_findings(text, rel))
 
+    # Every action a tracked .yml or .yaml file under .github/ names, pinned to a commit with its release beside it
+    # (R3-17, amendment 9.38). The files are filtered here rather than by a pathspec, which GIT_GLOB_PATHSPECS or
+    # GIT_LITERAL_PATHSPECS would read another way.
+    ACTION_COUNTS.update(files=0, actions=0)
+    for rel in tracked_files():
+        if rel.startswith(".github/") and rel.endswith((".yml", ".yaml")) and (ROOT / rel).is_file():
+            text = _read(ROOT / rel)
+            ACTION_COUNTS["files"] += 1
+            try:
+                import yaml
+
+                ACTION_COUNTS["actions"] += len(_uses_values(yaml.safe_load(text)))
+            except Exception:  # noqa: BLE001 - the scan below refuses a file it cannot parse
+                pass
+            findings.extend(action_pin_findings(text, rel))
+
     # Inventory reconcile, both directions. One direction finds half the drift.
     makefile = ROOT / "Makefile"
     if makefile.is_file():
@@ -774,6 +904,90 @@ def self_test() -> int:
     else:
         failures += 1
         print(f"  PASSED   a tool named only in a Makefile comment  (expected the inventory b.py alone, got {sorted(inventory)})")
+    # Each action a workflow names is a commit with its release beside it, or a ./ path (R3-17, amendment 9.38).
+    # Every refused form is planted once in a workflow of its own, and each legal form once, and the refusal's code
+    # and line are compared, so a check that refuses for another reason or at another line is seen.
+    sha = "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"
+    digest = "a" * 64
+
+    def workflow(step: str) -> str:
+        return "on: push\njobs:\n  j:\n    runs-on: x\n    steps:\n" + step + "\n"
+
+    uses_cases = (
+        ("      - uses: actions/checkout@v5", "HYGIENE_ACTION_UNPINNED"),
+        ("      - uses: actions/checkout@fbc6f39 # v5", "HYGIENE_ACTION_UNPINNED"),
+        (f"      - uses: actions/checkout@{sha}", "HYGIENE_ACTION_UNPINNED"),
+        (f"      - uses: \"actions/checkout@{sha}\" # five", "HYGIENE_ACTION_UNPINNED"),
+        (f"      - uses: actions/checkout@{sha}a # v5.1.0", "HYGIENE_ACTION_UNPINNED"),
+        (f"      - uses: actions/checkout@{sha.upper()} # v5.1.0", "HYGIENE_ACTION_UNPINNED"),
+        (f"      - uses: actions/checkout@{sha} # v5garbage", "HYGIENE_ACTION_UNPINNED"),
+        ("      - uses: docker://alpine:3.20", "HYGIENE_ACTION_UNPINNED"),
+        ("      - {uses: actions/checkout@v5}", "HYGIENE_ACTION_UNREAD"),
+        ("      - uses :  actions/checkout@v5", "HYGIENE_ACTION_UNREAD"),
+        ("      - \"uses\": actions/checkout@v5", "HYGIENE_ACTION_UNREAD"),
+        ("      - uses:\n          actions/checkout@v5", "HYGIENE_ACTION_UNREAD"),
+        ("      - ? uses\n        : actions/checkout@v5", "HYGIENE_ACTION_UNREAD"),
+        (f"      - uses: actions/checkout@{sha} # v5.1.0", None),
+        (f"      - uses: 'github/codeql-action/init@{sha}'  # v3.2.1-beta.1", None),
+        (f"      - uses: docker://alpine@sha256:{digest} # v3.20", None),
+        ("      - uses: ./.github/actions/local", None),
+        ("      # - uses: actions/checkout@v5", None),
+        ("      - run: |\n          uses: actions/checkout@v5", None),
+        ("      - uses: ./x\n        with:\n          uses: actions/checkout@v5", None),
+    )
+    wrong = []
+    for step, code in uses_cases:
+        got = action_pin_findings(workflow(step), "<planted>")
+        line = 6 if code == "HYGIENE_ACTION_UNPINNED" else None
+        want = [] if code is None else [(code, f"<planted>:{line}" if line else "<planted>")]
+        if [(f.code, f.where) for f in got] != want or (got and not got[0].moves):
+            wrong.append((step.strip(), [(f.code, f.where) for f in got]))
+    two = action_pin_findings(workflow("      - uses: a/b@v1\n      - uses: c/d@v2"), "<planted>")
+    if [(f.code, f.where) for f in two] != [("HYGIENE_ACTION_UNPINNED", "<planted>:6"), ("HYGIENE_ACTION_UNPINNED", "<planted>:7")]:
+        wrong.append(("two unpinned steps", [(f.code, f.where) for f in two]))
+    reusable = action_pin_findings("on: push\njobs:\n  j:\n    uses: o/r/.github/workflows/x.yml@v1\n", "<planted>")
+    if [(f.code, f.where) for f in reusable] != [("HYGIENE_ACTION_UNPINNED", "<planted>:4")]:
+        wrong.append(("a reusable workflow at a tag", [(f.code, f.where) for f in reusable]))
+    # Four refusals the forms above do not reach (the confirming read of 2026-11-28, S1): a container action by tag
+    # with a release comment, a composite action's step, the same pinned value written once block-style and once in
+    # a flow mapping, and a file that does not parse, one stream of two documents among them.
+    more = (
+        (workflow("      - uses: docker://alpine:3.20 # v3.20"), [("HYGIENE_ACTION_UNPINNED", "<planted>:6")]),
+        ("runs:\n  using: composite\n  steps:\n    - uses: a/b@v1\n", [("HYGIENE_ACTION_UNPINNED", "<planted>:4")]),
+        (workflow(f"      - uses: actions/checkout@{sha} # v5.1.0\n      - {{uses: actions/checkout@{sha}}}"),
+         [("HYGIENE_ACTION_UNREAD", "<planted>")]),
+        ("jobs: [\n", [("HYGIENE_ACTION_UNCHECKED", "<planted>")]),
+        ("on: push\n---\njobs: {}\n", [("HYGIENE_ACTION_UNCHECKED", "<planted>")]),
+    )
+    for text, want in more:
+        got = [(f.code, f.where) for f in action_pin_findings(text, "<planted>")]
+        if got != want:
+            wrong.append((text.strip().splitlines()[-1], got))
+    if wrong:
+        failures += 1
+        print(f"  PASSED   an action not pinned to a commit with its release  (misread: {wrong})")
+    else:
+        print("  refused  twenty texts naming an action not pinned to a commit with its release, each at its line, "
+              "as unread or as unchecked, and seven legal forms passed")
+    # The gate's own check() reads the workflows: the scan is stood in for, and check() must call it on ci.yml and
+    # return what it refuses, so a scan written and never called is seen.
+    seen_rel, held_scan = [], globals()["action_pin_findings"]
+    marker = Finding("HYGIENE_ACTION_UNPINNED", "<stand-in>", "planted by the self-test", ACTION_PIN_MOVES)
+
+    def stand_in(text, rel):
+        seen_rel.append(rel)
+        return [marker]
+
+    try:
+        globals()["action_pin_findings"] = stand_in
+        wired = check()
+    finally:
+        globals()["action_pin_findings"] = held_scan
+    if ".github/workflows/ci.yml" in seen_rel and marker in wired:
+        print("  refused  a uses: line in .github/workflows/ci.yml, through the gate's own check()")
+    else:
+        failures += 1
+        print(f"  PASSED   the gate's check() over the workflows  (scanned {seen_rel}, its refusal returned: {marker in wired})")
     # A governed file that is not UTF-8 ends the gate as HYGIENE_TREE_UNREADABLE, exit 2, naming the file, and not
     # in a traceback (C2-05). The gate runs through main() over a scratch tree holding one such file.
     import contextlib
@@ -810,7 +1024,8 @@ def self_test() -> int:
         "and one clean sample passed; one planted em dash refused with its rule named; four keys written "
         "twice refused at their lines, and one key in two mappings and a merge key passed; a text the repeat "
         "check cannot read refused; two broken sibling citations refused, read from the main checkout; the voice check reaches the Markdown beside the code and every tracked Markdown "
-        "file; a tool named only in a Makefile comment is in no gate; a governed file that is not UTF-8 exits 2"
+        "file; a tool named only in a Makefile comment is in no gate; a governed file that is not UTF-8 exits 2; an "
+        "action not pinned to a commit with its release refused, at its line or as unread, through check()"
     )
     return 0
 
@@ -821,8 +1036,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument(
         "--self-test",
         action="store_true",
-        help="Plant each pre-commit-tense word in a handoff line, an em dash, four keys written twice, a text it cannot read "
-        "and two broken sibling citations, and assert each refusal.",
+        help="Plant each pre-commit-tense word in a handoff line, an em dash, four keys written twice, a text it cannot read, "
+        "two broken sibling citations, and twenty texts naming an unpinned action, and assert each refusal.",
     )
     args = ap.parse_args(argv)
 
@@ -862,6 +1077,7 @@ def main(argv: list[str]) -> int:
         print(
             f"validate_hygiene ok: {n} governed files, {len(VOICE_EXEMPT)} voice-exempt, "
             f"{len(tracked_yaml())} YAML files with no key written twice, "
+            f"{ACTION_COUNTS['actions']} action(s) in {ACTION_COUNTS['files']} file(s) under .github/ pinned to a commit, "
             f"{SIBLING_COUNTS['checked']} sibling citations found where they lead and "
             f"{SIBLING_COUNTS['unchecked']} unchecked because no repository stands where they lead"
         )

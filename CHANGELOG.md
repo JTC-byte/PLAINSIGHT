@@ -22,6 +22,36 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-28. The two CI actions are pinned by commit, and the hygiene gate refuses a `uses:` line pinned any other way (amendment 9.38).**
+
+  **What changed.** `.github/workflows/ci.yml` names `actions/checkout` and
+  `actions/setup-python` by the commits their releases v5.1.0 and v6.3.0
+  name, which are also the commits the major tags name today, with the
+  release written after each. `tools/validate_hygiene.py` reads each action a
+  workflow under `.github/` names through the YAML parse, and refuses one
+  named by a tag, a branch, a short commit or a commit with no release beside
+  it as HYGIENE_ACTION_UNPINNED at its line, and one written in a form whose
+  release cannot be read as HYGIENE_ACTION_UNREAD (R3-17's actions half).
+
+  **Which surfaces moved.** `.github/workflows/ci.yml`,
+  `tools/validate_hygiene.py`, `tools/validate_conformance.py` (the hygiene
+  entry's description), `docs/PLAINSIGHT-design.md` (9.38), the handoff, the
+  worklog and its archive, and this file.
+
+  **Validation.** The gate refused the two unpinned lines and passes on the
+  pinned file. Its two new self-test rows, between them, fail under each of
+  twelve mutations of the scan, among them its call removed from `check()`,
+  the commit's end anchor dropped and the unread refusal dropped. Each commit
+  read from GitHub's API as both its release
+  tag's and its major tag's. A second model read the diff. The kernel gate
+  and the hook ran on the staged tree under the heavy-run lock. No CI run has
+  used the pins; the closeout's push is the first.
+
+  **What did not change.** No application code, test, control, doctrine,
+  schema, policy or generated file. No KERNEL_GATE entry, Makefile target or
+  hook command is added. R3-16's pip pins and R3-17's node and runner image
+  stay open.
+
 - **2026-11-28. The audit's banked lane items and C3's survivor: a crash satisfies a control only where a table names it, each module's control count is exact, a crash behind an unratified entry exits 2, two validators refuse a dropped mode, three `--check` modes compare bytes, the overlay's handle test gains a check, eighteen unread names go (amendment 9.37).**
 
   **What changed.** `app/tests/test_controls.py` lets a check that fails only

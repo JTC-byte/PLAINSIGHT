@@ -107,7 +107,8 @@ KERNEL_GATE = (
         IMPLEMENTED,
         "voice, table structure, citations against the artifact register, caps, the handoff's tense, since "
         "2026-11-26 a key written twice in one mapping of any tracked YAML file, and since 2026-11-27 a citation "
-        "into a sibling repository read where it leads from the main checkout",
+        "into a sibling repository read where it leads from the main checkout, and since 2026-11-28 every "
+        "action a workflow names pinned to a commit with its release beside it",
     ),
     (
         "doctrine-self-test",
