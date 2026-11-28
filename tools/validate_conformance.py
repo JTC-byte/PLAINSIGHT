@@ -97,14 +97,16 @@ KERNEL_GATE = (
         "doctrine",
         [PY, "tools/validate_doctrine.py", "--quiet"],
         IMPLEMENTED,
-        "criterion definitions, stamps, cross-references, and the pin of record",
+        "criterion definitions, stamps, cross-references, and the pin of record, and since 2026-11-27 each "
+        "criterion's marker against the Ratified table in both directions",
     ),
     (
         "hygiene",
         [PY, "tools/validate_hygiene.py", "--quiet"],
         IMPLEMENTED,
-        "voice, table structure, citations against the artifact register, caps, the handoff's tense, and since "
-        "2026-11-26 a key written twice in one mapping of any tracked YAML file",
+        "voice, table structure, citations against the artifact register, caps, the handoff's tense, since "
+        "2026-11-26 a key written twice in one mapping of any tracked YAML file, and since 2026-11-27 a citation "
+        "into a sibling repository read where it leads from the main checkout",
     ),
     (
         "doctrine-self-test",
@@ -315,8 +317,8 @@ KERNEL_GATE = (
         "projections, rebuild and replay, the retention sweep's refusals, the loopback "
         "server, its routes, the egress guard and the notice stream, and the static "
         "front end, each over the must-pass corpus and claiming coverage rather than "
-        "correctness. app/tests/test_controls.py runs the paired negative controls (505 since "
-        "amendment 9.35 of 2026-11-27) "
+        "correctness. app/tests/test_controls.py runs the paired negative controls (507 since "
+        "amendment 9.36 of 2026-11-27) "
         "inside the suite and fails it when a check stays green with its mechanism "
         "removed. --tb=short keeps a failure to its assertion line. It took 11 "
         "minutes 19 seconds on the Windows 11 workstation with Python 3.14.0 on "

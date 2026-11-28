@@ -22,6 +22,47 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-27. Phase 1's second batch: the acts route closes four fields to the schema's tokens (amendment 9.36); the hygiene gate reads a citation into a sibling repository where it leads; the doctrine gate reconciles each marker with the Ratified table; the port-80 control closes its server.**
+
+  **What changed.** A value of in_course_of, entity_type, anchor_selector_type
+  or band outside the tokens `schema/pse-event-0.1.schema.json` states for it
+  is refused at the acts route as BODY_REFUSED, before the target or any row
+  of the case is read, where the route took 1 to 2,000 characters and the
+  model refused the value after the target was read. The tokens are read from
+  the schema. The hygiene gate reads each backticked `../` citation in the
+  governed files outside the voice-exempt ones from the main checkout, found
+  through git's common directory, and refuses one whose sibling repository
+  stands there without the cited path as HYGIENE_SIBLING_CITATION_BROKEN; a
+  citation that leaves the disk before a repository is found is counted
+  unchecked, and a name or path in `RETIRED_SIBLINGS` is checked where it
+  stands now. A citation written without `../` is not read. The doctrine
+  gate refuses a marker recording a conclusion the Ratified table does not
+  stamp as DOCTRINE_MARKER_AHEAD_OF_PIN, and an UNRATIFIED marker on a
+  criterion the table stamps as DOCTRINE_STAMP_DISAGREEMENT. The port-80
+  control of 9.34 closes the server it binds.
+
+  **Which surfaces moved.** `app/http/acts.py`, `app/tests/test_acts.py`,
+  `app/tests/test_http.py`, `app/tests/helpers.py`,
+  `tools/validate_hygiene.py`, `tools/validate_doctrine.py`,
+  `tools/validate_conformance.py`, `app/README.md`,
+  `docs/PLAINSIGHT-design.md` (9.36), the handoff, the worklog and its
+  archive, and this file.
+
+  **Validation.** 507 paired controls, two more, each seen turning its check
+  red; the hygiene self-test's new rows and the doctrine self-test's plants
+  each seen failing under their removals; the port-80 control's old form seen
+  failing under `-W error::ResourceWarning -W
+  error::pytest.PytestUnraisableExceptionWarning`. A second model read the
+  diff before the commit, and its fixes were each seen failing under a
+  mutant. The kernel gate and the hook ran on the staged tree under the
+  heavy-run lock.
+
+  **What did not change.** No doctrine, schema, ontology, policy, generated
+  file or stored row. No KERNEL_GATE entry, Makefile target or hook command is
+  added. Every act the route admitted with a legal token it still admits, and
+  every validator refuses what it refused before; the hygiene and doctrine
+  gates refuse more.
+
 - **2026-11-27. Phase 2's audit fixes: seven security findings closed in the application (amendment 9.35); checks and self-tests run the mechanism they name; the compat-claim scan reads the index; four validators refuse an unreadable input with exit 2; the kernel gate requires node for the application tests.**
 
   **What changed.** The web's SVG draws a character XML 1.0 forbids as U+FFFD;

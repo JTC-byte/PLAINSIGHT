@@ -432,7 +432,10 @@ under the session's `--analyst`, sends it through the same door as a corpus row
 the notice, so a second tab learns of it without a reload. An unknown key or
 act is refused before the door, and so is a text field holding a lone
 surrogate, which JSON can escape and UTF-8 cannot carry, with BODY_REFUSED
-naming the field (amendment 9.35); a code the validator fires comes back as
+naming the field (amendment 9.35). A value of in_course_of, entity_type,
+anchor_selector_type or band outside the tokens the schema states for it is
+refused the same way, before the target or any row of the case is read
+(amendment 9.36). A code the validator fires comes back as
 ACT_REFUSED_BY_MODEL with the codes named, and nothing is written.
 
 - Enter promotes the item behind the selected selector node to an entity

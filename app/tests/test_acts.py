@@ -5,6 +5,7 @@ mechanism on the corpus, never the correctness of an identity (design gate 3).""
 
 from __future__ import annotations
 
+import json
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -130,11 +131,12 @@ def check_model_refusals_reach_the_interface(ctx):
 
 
 def check_prose_in_a_closed_field_lands_nothing(ctx):
-    """The route admits 1 to 2000 characters in in_course_of, entity_type, anchor_selector_type and band, which
-    TEXT_FIELDS lists as prose, and the model closes each to its tokens: mint() runs the model's validator before
-    anything lands, so a VERIFY whose in_course_of is prose answers ACT_REFUSED_BY_MODEL and writes nothing (the P6
-    read's A6, refuted as stated by plainsight-9 on 2026-11-18, pinned here; amendment 9.32). The route still
-    states the four fields wider than the model; closing them at the route is not built."""
+    """The model's half of a closed field. With the route's closure of in_course_of, entity_type,
+    anchor_selector_type and band lifted, mint() still runs the model's validator before anything lands, so a
+    VERIFY whose in_course_of is prose answers ACT_REFUSED_BY_MODEL and writes nothing (the P6 read's A6, refuted
+    as stated by plainsight-9 on 2026-11-18, pinned here; amendment 9.32). The route's half is
+    check_a_closed_field_is_refused_at_the_route (amendment 9.36)."""
+    ctx.mp.setattr(acts, "CLOSED_FIELDS", {})
     c = _client(ctx)
     before = files_digest(c.root)
     r = c.send("POST", ACTS, {"act": "VERIFY", "target": UNVERIFIED_CLAIM, "in_course_of": "checked it against the archive"})
@@ -150,6 +152,74 @@ def test_prose_in_a_closed_field_lands_nothing(ctx):
 
 def break_validator_removed(ctx):
     ctx.mp.setattr(door, "validate", lambda envs, stored, pol, humans: {})
+
+
+# -- the route closes in_course_of, entity_type, anchor_selector_type and band to their tokens ------
+
+
+NOT_IN_CASE = "00000000-0000-4000-8000-000000000000"
+
+
+def check_a_closed_field_is_refused_at_the_route(ctx):
+    """A value outside a closed field's tokens is BODY_REFUSED at the route, before the target or any row of the
+    case is read: a VERIFY of an event the case does not hold answers BODY_REFUSED rather than EVENT_NOT_IN_CASE,
+    a PROMOTE of an item it does not hold rather than its refusal of the target, and a CLUSTER with a member it does
+    not hold rather than ACT_MEMBER_KIND_REFUSED; nothing is written (amendment 9.36, the narrower fix 9.27 names
+    for in_course_of)."""
+    c = _client(ctx)
+    before = files_digest(c.root)
+    promote = {"act": "PROMOTE", "target": ITEM_TWO, "entity_type": "PersonCandidate", "anchor_claim": UNVERIFIED_CLAIM}
+    for key, body in (
+        ("in_course_of", {"act": "VERIFY", "target": UNVERIFIED_CLAIM, "in_course_of": "checked it against the archive"}),
+        ("in_course_of", {"act": "VERIFY", "target": NOT_IN_CASE, "in_course_of": "Citation"}),
+        ("entity_type", dict(promote, entity_type="Person")),
+        ("anchor_selector_type", dict(promote, anchor_selector_type="a handle, probably")),
+        ("band", _cluster_body([FOCUS, REFERENCED_SECOND], {FOCUS: ["h"], REFERENCED_SECOND: ["h"]}, band="certain")),
+        ("entity_type", dict(promote, target=NOT_IN_CASE, entity_type="Person")),
+        ("band", _cluster_body([FOCUS, NOT_IN_CASE], {FOCUS: ["h"], NOT_IN_CASE: ["h"]}, band="certain")),
+    ):
+        r = c.send("POST", ACTS, body)
+        out = r.json()
+        assert (r.status, out.get("refused")) == (400, "BODY_REFUSED"), f"{key} outside its tokens answered {r.status} {out}"
+        assert f"field {key} takes one of the tokens" in out.get("detail", ""), f"the refusal does not name {key}: {out}"
+    assert files_digest(c.root) == before, "a closed field outside its tokens wrote to the store"
+    r = c.send("POST", ACTS, {"act": "VERIFY", "target": UNVERIFIED_CLAIM, "in_course_of": "citation"})
+    assert r.status == 201, f"a VERIFY in the course of a citation was refused: {r.body}"
+
+
+def break_closed_fields_opened(ctx):
+    ctx.mp.setattr(acts, "CLOSED_FIELDS", {})
+
+
+def check_closed_fields_are_the_schemas(ctx):
+    """The route's tokens are the schema's, read from the file the validator reads, so every token the model
+    admits passes the route and no other does (amendment 9.36)."""
+    defs = json.loads((config.REPO_ROOT / "schema" / "pse-event-0.1.schema.json").read_text(encoding="utf-8"))["$defs"]
+    stated = {
+        key: set(defs[name]["properties"][key]["enum"]) for key, name in (
+            ("in_course_of", "payload_ADJUDICATE_EVENT_VERIFY"),
+            ("entity_type", "payload_ADJUDICATE_EVENT_PROMOTE"),
+            ("anchor_selector_type", "payload_ADJUDICATE_EVENT_PROMOTE"),
+            ("band", "payload_IDENTITY_EVENT_CLUSTER"),
+        )
+    }
+    assert {k: set(v) for k, v in acts.CLOSED_FIELDS.items()} == stated, "the route's closed tokens are not the schema's"
+    for key, tokens in stated.items():
+        for token in sorted(tokens):
+            acts.check_closed_fields({key: token})
+
+
+def break_closed_fields_hand_copied(ctx):
+    copied = dict(acts.CLOSED_FIELDS, in_course_of=frozenset({"citation", "merge_basis"}))
+    ctx.mp.setattr(acts, "CLOSED_FIELDS", copied)
+
+
+def test_a_closed_field_is_refused_at_the_route(ctx):
+    check_a_closed_field_is_refused_at_the_route(ctx)
+
+
+def test_closed_fields_are_the_schemas(ctx):
+    check_closed_fields_are_the_schemas(ctx)
 
 
 def test_model_refusals_reach_the_interface(ctx):
@@ -415,6 +485,8 @@ def test_lone_surrogate_refused_before_the_door(ctx):
 CONTROLS = [
     ("the LOCAL_ACTS flag ignored", check_local_acts_refuse_until_decided, break_local_acts_flag_ignored),
     ("the model's validator removed, a prose in_course_of", check_prose_in_a_closed_field_lands_nothing, break_validator_removed),
+    ("the route's closed fields opened", check_a_closed_field_is_refused_at_the_route, break_closed_fields_opened),
+    ("the route's closed tokens hand-copied short", check_closed_fields_are_the_schemas, break_closed_fields_hand_copied),
     ("the acts handler records nothing", check_verify_lands_and_notifies_a_second_tab, break_acts_handler_records_nothing),
     ("the validator removed", check_model_refusals_reach_the_interface, break_validator_removed),
     ("the cluster projection removed", check_cluster_minted_and_revoked, break_cluster_projection_removed),

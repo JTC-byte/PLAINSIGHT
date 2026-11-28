@@ -34,7 +34,8 @@ last_supporting_ts the latest ts among the basis claims; cluster_id and a
 PROMOTE's entity_id are uuid4. Every rule of the model (two members, a seam per
 member, k needs a note, almost_certain needs two evidence classes, the
 circularity walk) is the validator's, and the server copies none of them: it
-checks shapes, closed keys and facts about the case the validator cannot see
+checks shapes, closed keys, the tokens of four closed fields read from the
+schema (amendment 9.36) and facts about the case the validator cannot see
 (an item already promoted, a target already revoked, a member that is not an
 entity or a referenced-only node).
 
@@ -52,6 +53,7 @@ event type and for any import of runner.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 
 from app import __version__, config
@@ -60,6 +62,7 @@ from app.refusals import REFUSALS, Refusal
 from app.store import door, ingest
 
 GATE = config.REPO_ROOT / "runner" / "subject_guard.py"
+SCHEMA = config.REPO_ROOT / "schema" / "pse-event-0.1.schema.json"
 
 BODY_KEYS = frozenset({"node_id", "motivating_claim"})
 PLURAL_KEYS = frozenset({"node_ids", "nodes", "targets"})
@@ -88,7 +91,27 @@ ACTS: dict[str, dict] = {
 }
 
 #: The fields that carry analyst prose. Each is a string of 1 to TEXT_MAX characters.
-TEXT_FIELDS = frozenset({"in_course_of", "reason", "text", "basis", "note", "entity_type", "anchor_selector_type", "band"})
+TEXT_FIELDS = frozenset({"reason", "text", "basis", "note"})
+
+#: The act fields the model closes to tokens, and the payload definition in the schema that states them.
+CLOSED_FIELD_DEFS = {
+    "in_course_of": "payload_ADJUDICATE_EVENT_VERIFY",
+    "entity_type": "payload_ADJUDICATE_EVENT_PROMOTE",
+    "anchor_selector_type": "payload_ADJUDICATE_EVENT_PROMOTE",
+    "band": "payload_IDENTITY_EVENT_CLUSTER",
+}
+
+
+def closed_fields(schema_path=SCHEMA) -> dict[str, frozenset]:
+    """Each closed act field's tokens, read from the schema the validator reads, so the route and the model
+    cannot state two vocabularies (amendment 9.36)."""
+    defs = json.loads(schema_path.read_text(encoding="utf-8"))["$defs"]
+    return {key: frozenset(defs[name]["properties"][key]["enum"]) for key, name in CLOSED_FIELD_DEFS.items()}
+
+
+#: A value outside these tokens is refused at the route, before the target or any row of the case is read; the
+#: model refuses it too.
+CLOSED_FIELDS = closed_fields()
 
 #: Node kinds a CLUSTER may hold as members (design section 5.6: a cluster references accounts).
 MEMBER_KINDS = frozenset({"entity", "referenced"})
@@ -172,6 +195,20 @@ def _text(body: dict, key: str) -> str:
             "send the text as characters, or pair the surrogate escape",
         ) from None
     return value.strip()
+
+
+def check_closed_fields(body: dict) -> None:
+    """Refuse a closed field whose value is not one of its tokens, before the target or any row of the case is
+    read. The detail names
+    the field and where its tokens are stated, never a token, since the guard compares a detail and a held
+    value equal to a token would replace the refusal (the P6 read's A14)."""
+    for key in sorted(CLOSED_FIELDS.keys() & body.keys()):
+        if _text(body, key) not in CLOSED_FIELDS[key]:
+            raise Refusal(
+                "BODY_REFUSED",
+                f"route: acts, field {key} takes one of the tokens schema/pse-event-0.1.schema.json "
+                f"states for it in {CLOSED_FIELD_DEFS[key]}",
+            )
 
 
 def _uuid(body: dict, key: str) -> str:
@@ -286,6 +323,7 @@ def build(store, case_id: str, analyst: str, body) -> tuple[dict, str]:
     if not isinstance(act, str) or act not in ACTS:
         raise Refusal("ACT_UNKNOWN")
     spec = check_keys(body, act)
+    check_closed_fields(body)
     conn = store.conn
     etype = spec["type"]
     if act == "CLUSTER":

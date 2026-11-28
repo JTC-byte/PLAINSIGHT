@@ -42,6 +42,21 @@ file, where it ended the gate in a traceback and exit 1. The inventory reads no
 tool named only in a Makefile comment, and `--self-test` refuses a tracked
 Markdown file that no glob of the governed set reaches.
 
+Since 2026-11-27 (amendment 9.36) a citation into a sibling repository, a
+backticked path that opens with `../`, is read where it leads. It is resolved
+from the parent of this repository's main checkout, found through git's common
+directory, so a linked worktree, whose own parent holds no sibling, checks the
+same citations the main checkout does. The sibling is the first directory
+along the cited path that holds a `.git`. A citation whose sibling stands
+there and whose path does not is refused as `HYGIENE_SIBLING_CITATION_BROKEN`.
+A citation that leaves the disk before any repository is found, as in CI for
+every sibling but the cloned zmeta-spec, is unchecked, and the ok line counts
+it; a misspelt repository name is unchecked for the same reason. A name
+in `RETIRED_SIBLINGS` is a repository that moved after a dated measurement
+cited it, and a citation under that name is checked where it stands now, so
+the measurements keep their words and a typo under an old name is still
+refused.
+
 Exit codes: 0 clean, 1 violations found, 2 the tree could not be read.
 """
 
@@ -113,6 +128,39 @@ WORKLOG_MAX_LIVE_ENTRIES = 10
 #: case-insensitively as a substring, in the shape of the em dash check above.
 HANDOFF_TENSE_WORDS = ("untracked", "uncommitted")
 HANDOFF_REL = "docs/plainsight_handoff.md"
+
+
+#: Sibling repositories, or paths inside one, that no longer stand where a dated measurement in this repository
+#: cites them, and where each stands now, relative to the parent of the main checkout. A citation under an old
+#: name is checked there; the longest matching key wins, so a file moved inside a sibling takes a row of its own.
+RETIRED_SIBLINGS = {
+    # consolidated into zisr-producers on 2026-09-10, as README.md and AGENTS.md section 7 record
+    "zisr-recon": "zisr-producers/recon",
+    # the COP's old name; two dated rank-1 citations keep it, as README.md records
+    "ZISR COP": "zisr-cop",
+}
+
+#: A backticked citation into a sibling repository: the sibling's name, then the path inside it.
+SIBLING_REF_RE = re.compile(r"`\.\./([^`/]+)/([^`]*)`")
+
+#: What may follow a cited path inside its backticks and is not part of it: a line number or range, or an anchor.
+SIBLING_SUFFIX_RE = re.compile(r"(:\d+(-\d+)?|#.*)$")
+
+
+def _cited_path(name: str, inside: str, retired: dict[str, str]) -> str:
+    """The path a citation names, relative to the parent of the main checkout: the words after the first
+    whitespace, a trailing line number and an anchor dropped, and the longest RETIRED_SIBLINGS key that leads
+    it translated."""
+    words = inside.split()
+    path = SIBLING_SUFFIX_RE.sub("", words[0] if words else "")
+    full = f"{name}/{path}".rstrip("/")
+    for key in sorted(retired, key=len, reverse=True):
+        if full == key or full.startswith(key + "/"):
+            return retired[key] + full[len(key):]
+    return full
+
+#: The counts of the last run of sibling_citation_findings over the governed set, for the ok line.
+SIBLING_COUNTS = {"checked": 0, "unchecked": 0}
 
 
 PATH_REF_RE = re.compile(
@@ -198,6 +246,77 @@ def tracked_files(*patterns: str) -> list[str]:
     if proc.returncode != 0:
         raise Unreadable("git ls-files failed, so the tracked files were not listed: " + proc.stderr.strip()[:200])
     return sorted(n for n in proc.stdout.split("\0") if n.strip())
+
+
+def sibling_base() -> Path:
+    """The directory a `../` citation is read from: the root of this repository's main checkout, the parent of
+    git's common directory. A linked worktree's own parent holds no sibling, so a citation read from it would
+    lead nowhere on every machine (amendment 9.36)."""
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError as exc:
+        raise Unreadable(f"git could not be run ({exc}), so the main checkout was not found") from None
+    if proc.returncode != 0:
+        raise Unreadable("git rev-parse failed, so the main checkout was not found: " + proc.stderr.strip()[:200])
+    common = Path(proc.stdout.strip())
+    return common.parent if common.name == ".git" else ROOT
+
+
+def _sibling_repository(estate: Path, parts: tuple[str, ...]) -> Path | None:
+    """The repository a sibling citation leads into: the first directory along its path that holds a .git, or
+    None where the path leaves the disk before one is found. ZMeta is a folder of repositories, and CI clones only
+    zmeta-spec into it, so a citation into another of them is unchecked there rather than refused."""
+    here = estate
+    for part in parts:
+        here = here / part
+        if not here.is_dir():
+            return None
+        if (here / ".git").exists():
+            return here
+    return None
+
+
+def sibling_citation_findings(
+    files: list[tuple[str, str]], base: Path, retired: dict[str, str] | None = None
+) -> tuple[list[Finding], int, int]:
+    """(findings, citations checked, citations unchecked) for the `../` citations in `files`, each a pair of
+    a path and its text, read from `base`, the main checkout's root."""
+    retired = RETIRED_SIBLINGS if retired is None else retired
+    findings: list[Finding] = []
+    checked = unchecked = 0
+    for rel, text in files:
+        for n, line in enumerate(text.splitlines(), 1):
+            for name, inside in SIBLING_REF_RE.findall(line):
+                if "*" in inside:
+                    continue
+                now = _cited_path(name, inside, retired)
+                if _sibling_repository(base.parent, Path(now).parts) is None:
+                    unchecked += 1
+                    continue
+                checked += 1
+                if (base.parent / now).exists():
+                    continue
+                written = f"{name}/{inside}"
+                where_now = "" if _cited_path(name, inside, {}) == now else f", read at ../{now} since it moved,"
+                findings.append(
+                    Finding(
+                        "HYGIENE_SIBLING_CITATION_BROKEN",
+                        f"{rel}:{n}",
+                        f"cites ../{written}{where_now} and the sibling repository stands beside this "
+                        "repository's main checkout without that path, so the citation leads nowhere",
+                        "correct the path to where the file stands now; or, where the line is a dated record "
+                        "that is never restyled, add the old path, or the repository's old name, to "
+                        "RETIRED_SIBLINGS in tools/validate_hygiene.py with where it stands now",
+                    )
+                )
+    return findings, checked, unchecked
 
 
 def gate_inventory(makefile_text: str) -> set[str]:
@@ -442,6 +561,13 @@ def check() -> list[Finding]:
                         )
                     )
 
+    # Citations into a sibling repository, read where they lead from the main checkout (amendment 9.36).
+    sibling_findings, SIBLING_COUNTS["checked"], SIBLING_COUNTS["unchecked"] = sibling_citation_findings(
+        [(p.relative_to(ROOT).as_posix(), _read(p)) for p in files if p.relative_to(ROOT).as_posix() not in VOICE_EXEMPT],
+        sibling_base(),
+    )
+    findings.extend(sibling_findings)
+
     # Caps the files set for themselves.
     handoff = ROOT / "docs" / "plainsight_handoff.md"
     if handoff.is_file():
@@ -558,6 +684,43 @@ def self_test() -> int:
     else:
         failures += 1
         print("  PASSED   a planted em dash, or its refusal does not name CLAUDE.md section 4 and say what it saw")
+    # A citation into a sibling is read where it leads, from a planted estate: two broken paths refused at their
+    # lines, one under a retired name; a path that stands, and a retired name's root, pass; a sibling that is not
+    # there is counted unchecked and not refused (amendment 9.36).
+    import tempfile as _tempfile
+
+    with _tempfile.TemporaryDirectory() as scratch:
+        estate = Path(scratch) / "estate"
+        (estate / "repo").mkdir(parents=True)
+        (estate / "ZMeta" / "zmeta-spec" / ".git").mkdir(parents=True)
+        (estate / "ZMeta" / "zmeta-spec" / "a.md").write_text("x\n", encoding="utf-8")
+        (estate / "zisr-producers" / ".git").mkdir(parents=True)
+        (estate / "zisr-producers" / "recon").mkdir()
+        (estate / "zisr-producers" / "recon" / "now.md").write_text("x\n", encoding="utf-8")
+        cites = (
+            "`../ZMeta/zmeta-spec/a.md`\n`../ZMeta/zmeta-spec/b.md`\n`../zisr-recon/`\n`../zisr-recon/missing.md`\n"
+            "`../Absent/x.md`\n`../ZMeta/zmeta-field-capture/`\n"
+            "`../ZMeta/zmeta-spec/a.md:12`, `../ZMeta/zmeta-spec/a.md#top` and `../ZMeta/zmeta-spec/a.md section 4`\n"
+            "`../zisr-recon/then.md`\n"
+        )
+        retired = dict(RETIRED_SIBLINGS, **{"zisr-recon/then.md": "zisr-producers/recon/now.md"})
+        got, checked, unchecked = sibling_citation_findings([("<planted>", cites)], estate / "repo", retired)
+    if [(f.code, f.where) for f in got] == [
+        ("HYGIENE_SIBLING_CITATION_BROKEN", "<planted>:2"),
+        ("HYGIENE_SIBLING_CITATION_BROKEN", "<planted>:4"),
+    ] and (checked, unchecked) == (8, 2):
+        print("  refused  two broken sibling citations, one under a retired name; a line number, an anchor, words "
+              "after the path and a moved file pass; two are unchecked")
+    else:
+        failures += 1
+        print(f"  PASSED   the planted sibling citations  (expected lines 2 and 4 refused, 8 checked and 2 unchecked; "
+              f"got {[f.where for f in got]}, {checked} and {unchecked})")
+    # In a linked worktree the citations are read from the main checkout, whose .git is a directory.
+    if (sibling_base() / ".git").is_dir():
+        print("  ok       sibling citations are read from the main checkout")
+    else:
+        failures += 1
+        print(f"  PASSED   sibling citations are read from {sibling_base()}, which is not the main checkout")
     # A YAML key written twice, at the top of a document, in a nested mapping and beside a merge key, is refused
     # at its second line; the same key in two mappings, in two documents of one stream, or merged in, passes.
     for text, line in (("a: 1\nb: 2\na: 3\n", 3), ("top:\n  x: 1\n  y: 2\n  x: 4\n", 4),
@@ -646,7 +809,7 @@ def self_test() -> int:
         f"validate_hygiene --self-test ok: {len(planted)} deliberate breaks, {len(planted)} refused, "
         "and one clean sample passed; one planted em dash refused with its rule named; four keys written "
         "twice refused at their lines, and one key in two mappings and a merge key passed; a text the repeat "
-        "check cannot read refused; the voice check reaches the Markdown beside the code and every tracked Markdown "
+        "check cannot read refused; two broken sibling citations refused, read from the main checkout; the voice check reaches the Markdown beside the code and every tracked Markdown "
         "file; a tool named only in a Makefile comment is in no gate; a governed file that is not UTF-8 exits 2"
     )
     return 0
@@ -658,8 +821,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument(
         "--self-test",
         action="store_true",
-        help="Plant each pre-commit-tense word in a handoff line, an em dash, four keys written twice and a text it cannot read, "
-        "and assert each refusal.",
+        help="Plant each pre-commit-tense word in a handoff line, an em dash, four keys written twice, a text it cannot read "
+        "and two broken sibling citations, and assert each refusal.",
     )
     args = ap.parse_args(argv)
 
@@ -698,7 +861,9 @@ def main(argv: list[str]) -> int:
         n = len(governed_prose())
         print(
             f"validate_hygiene ok: {n} governed files, {len(VOICE_EXEMPT)} voice-exempt, "
-            f"{len(tracked_yaml())} YAML files with no key written twice"
+            f"{len(tracked_yaml())} YAML files with no key written twice, "
+            f"{SIBLING_COUNTS['checked']} sibling citations found where they lead and "
+            f"{SIBLING_COUNTS['unchecked']} unchecked because no repository stands where they lead"
         )
         print("  not checked by any machine, and still rules: " + "; ".join(UNREACHED))
     return 0

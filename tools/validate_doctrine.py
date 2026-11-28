@@ -31,6 +31,13 @@ mechanism:
         same reasoning ZMeta's fixture runner refuses an empty must-pass corpus.
   D-06  A criterion's own marker and its row in the pin of record can disagree.
         The pin wins by rule, which means a disagreement is silent by default.
+        Since 2026-11-27 (amendment 9.36) the marker is also reconciled with the
+        Ratified table, through tools/pin_of_record.py's criterion_stamped, in
+        both directions: a marker recording a conclusion the table does not
+        stamp is DOCTRINE_MARKER_AHEAD_OF_PIN, because every gate that reads the
+        pin refuses that criterion while its text reads as governed; and an
+        UNRATIFIED marker on a criterion the table stamps is
+        DOCTRINE_STAMP_DISAGREEMENT.
   D-07  Prose counts drift from the tables they count. "Five checks", "six
         items", "nine fields" were each correct when written.
   D-08  The per-criterion check read every table row that opens with a
@@ -309,6 +316,7 @@ def check(strict: bool = False, texts: dict[str, str] | None = None, status: str
         says_unratified = "UNRATIFIED" in marker.group(1).upper()
         row = pin.criteria.get(cid, "")
         row_recorded = "recorded" in row.lower() or "conclusion recorded" in row.lower()
+        stamped = pin.criterion_stamped(cid)
         if says_unratified and row_recorded:
             findings.append(
                 Finding(
@@ -318,6 +326,31 @@ def check(strict: bool = False, texts: dict[str, str] | None = None, status: str
                     "of record says the conclusion is recorded. The pin wins by rule, "
                     "so this disagreement is silent by default",
                     "stamp the criterion marker, or clear the row",
+                )
+            )
+        elif says_unratified and stamped:
+            findings.append(
+                Finding(
+                    "DOCTRINE_STAMP_DISAGREEMENT",
+                    cid,
+                    "the criterion marker says UNRATIFIED while the Ratified table in the "
+                    "pin of record stamps it. The pin wins by rule, so the criterion is "
+                    "enforced as ratified while its own text says it is not",
+                    "stamp the criterion marker with the date the Ratified table records, "
+                    "or take the criterion out of the Ratified table by a ratified item",
+                )
+            )
+        elif not says_unratified and not stamped and cid in pin.criteria:
+            findings.append(
+                Finding(
+                    "DOCTRINE_MARKER_AHEAD_OF_PIN",
+                    cid,
+                    "the criterion marker records a conclusion the Ratified table in the "
+                    "pin of record does not stamp. The pin wins by rule, so every gate that "
+                    "reads it refuses this criterion while its text reads as ratified",
+                    "add the criterion to the Ratified table by a ratified item; or mark "
+                    "the criterion UNRATIFIED until it is; or correct, by a ratified item, "
+                    "the range row that was meant to cover it",
                 )
             )
 
@@ -377,9 +410,23 @@ def _mutations():
         return t, status
 
     def unratified_marker(texts, status):
+        # EG-6's own row records its conclusion; the Ratified range row is narrowed past it, so only that row
+        # can disagree with the UNRATIFIED marker (the second read of 2026-11-27: SS-1's marker was stamped by
+        # the table as well, so the plant fired the newer branch and stopped isolating this one).
         t = dict(texts)
-        t["SS"] = t["SS"].replace("*[Conclusion recorded", "*[UNRATIFIED. Conclusion recorded", 1)
+        block = _blocks(t["EG"])["EG-6"]
+        t["EG"] = t["EG"].replace(block, block.replace("*[Conclusion recorded", "*[UNRATIFIED. Conclusion recorded", 1), 1)
+        return t, status.replace("| EG-1 to EG-6, all criteria |", "| EG-1 to EG-5, all criteria |", 1)
+
+    def unratified_marker_on_a_stamped_row(texts, status):
+        # SS-3's own row says nothing about a conclusion, so only the Ratified table's stamp can disagree.
+        t = dict(texts)
+        block = _blocks(t["SS"])["SS-3"]
+        t["SS"] = t["SS"].replace(block, block.replace("*[Conclusion recorded", "*[UNRATIFIED. Conclusion recorded", 1), 1)
         return t, status
+
+    def narrow_a_range_row(texts, status):
+        return texts, status.replace("| EG-1 to EG-6, all criteria |", "| EG-1 to EG-5, all criteria |", 1)
 
     def count_drift(texts, status):
         t = dict(texts)
@@ -409,6 +456,8 @@ def _mutations():
         ("strip SS-3's stamp marker", strip_marker, "DOCTRINE_CRITERION_UNMARKED"),
         ("cite a criterion nobody defines", dangling_reference, "DOCTRINE_REF_DANGLING"),
         ("mark a criterion UNRATIFIED against a recorded row", unratified_marker, "DOCTRINE_STAMP_DISAGREEMENT"),
+        ("mark SS-3 UNRATIFIED, a criterion the Ratified table stamps", unratified_marker_on_a_stamped_row, "DOCTRINE_STAMP_DISAGREEMENT"),
+        ("narrow the Ratified row under EG-6's recorded marker", narrow_a_range_row, "DOCTRINE_MARKER_AHEAD_OF_PIN"),
         ("drop one of RT-9's five checks", count_drift, "DOCTRINE_COUNT_DRIFT"),
         ("break one direction of an enforcement pointer", break_a_pointer, "DOCTRINE_POINTER_NOT_RECIPROCAL"),
     ]

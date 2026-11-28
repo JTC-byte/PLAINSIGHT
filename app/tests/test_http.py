@@ -2482,8 +2482,26 @@ def check_port_80_is_refused_before_a_socket(ctx):
 
 def break_port_80_bound(ctx):
     """make_server as it was before amendment 9.34: port 80 binds, and every browser request is then refused."""
+    real = server.bind_server
+
+    class Unstarted:
+        """The server this control binds, closed when the test ends. It never serves, so it is closed without
+        shutdown(), which waits on a serve loop that never ran."""
+
+        def __init__(self, bound):
+            self.bound = bound
+
+        def close(self):
+            self.bound.app.close()
+            self.bound.server_close()
+
+    def bound_on_any_port(host, port, app):
+        bound = real(host, 0, app)
+        ctx.closing(Unstarted(bound))
+        return bound
+
     ctx.mp.setattr(server, "check_port", lambda port: None)
-    ctx.mp.setattr(server, "bind_server", lambda host, port, app, real=server.bind_server: real(host, 0, app))
+    ctx.mp.setattr(server, "bind_server", bound_on_any_port)
 
 
 def test_port_80_is_refused_before_a_socket(ctx):

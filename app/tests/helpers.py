@@ -114,6 +114,11 @@ class Ctx:
         self._stores.append(s)
         return s
 
+    def closing(self, thing):
+        """`thing`, closed with this test's stores when the test ends."""
+        self._stores.append(thing)
+        return thing
+
     def source(self):
         if self._source is None:
             self._source = door.check_source(CORPUS)
