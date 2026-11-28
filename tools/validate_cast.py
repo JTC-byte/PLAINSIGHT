@@ -72,7 +72,8 @@ Two modes beyond the default:
         refused. A gate nobody has watched refuse has not been shown to work,
         and this file is checked by no corpus of failing fixtures yet.
 
-Exit codes: 0 clean, 1 violations found, 2 the cast file could not be read.
+Exit codes: 0 clean, 1 violations found, 2 the cast file could not be read, or
+--self-test was given beside --placeholder-scan (CAST_MODES_COMBINED).
 
 One deliberate departure from --quiet. An unsealed cast prints its consequence
 even under --quiet, because the state is not a failure and is not a pass, and
@@ -892,6 +893,28 @@ def self_test(model: dict, quiet: bool = False) -> int:
     else:
         missed.append(f"the gate main() over a truth file that is not UTF-8: expected exit 2, got {code}")
 
+    # The gate's own entry with --self-test beside --placeholder-scan: it must
+    # refuse with exit 2 before either runs (C2-06). The self-test is stood in for,
+    # so a guard taken out shows as the stand-in running rather than as a recursion.
+    ran: list[int] = []
+    held_self_test = globals()["self_test"]
+    err = io.StringIO()
+    try:
+        globals()["self_test"] = lambda *a, **k: ran.append(1) or 0
+        _telemetry = lambda *a, **k: None
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = main(["--self-test", "--placeholder-scan", "--quiet"])
+    except Exception as exc:  # noqa: BLE001, a crash is the defect under test
+        code = type(exc).__name__
+    finally:
+        globals()["self_test"], _telemetry = held_self_test, held_tel
+    if code == 2 and not ran and "REFUSED CAST_MODES_COMBINED" in err.getvalue():
+        if not quiet:
+            print(f"  refused as designed  {'CAST_MODES_COMBINED':38} the gate main() with --self-test beside --placeholder-scan")
+    else:
+        missed.append(f"the gate main() with --self-test beside --placeholder-scan: expected CAST_MODES_COMBINED and "
+                      f"exit 2 before either ran, got {code}{' after the self-test ran' if ran else ''}")
+
     if missed:
         print(
             "REFUSED CAST_SELF_TEST_FAILED\n"
@@ -945,6 +968,20 @@ def main(argv: list[str]) -> int:
     )
     ap.add_argument("--quiet", action="store_true", help="Print only on failure.")
     args = ap.parse_args(argv)
+
+    # One call grades one thing. Until the audit of 2026-11-26 (C2-06), --self-test
+    # beside --placeholder-scan ran the self-test and dropped the scan without a word.
+    if args.self_test and args.placeholder_scan:
+        print(
+            "REFUSED CAST_MODES_COMBINED\n"
+            "  where: tools/validate_cast.py, its arguments\n"
+            "  what:  --self-test and --placeholder-scan grade different things, and a "
+            "combined call ran the self-test and dropped the scan\n"
+            "  moves: run python tools/validate_cast.py --self-test, then "
+            "python tools/validate_cast.py --placeholder-scan, each on its own",
+            file=sys.stderr,
+        )
+        return 2
 
     if yaml is None:
         print(

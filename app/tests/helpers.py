@@ -66,14 +66,26 @@ def value_hashes() -> set[str]:
     return {hashlib.sha256(s.encode("utf-8")).hexdigest() for s in corpus_strings()}
 
 
+class CrashNotRefusal(AssertionError):
+    """refusal_of's failure for a call that crashed where a refusal belongs. A check fails on it, as on any
+    AssertionError; app/tests/test_controls.py lets one satisfy a control only where its CRASHES table names that
+    control and this exception, because a breaker that makes the code under test raise turns its control red
+    without removing the rule it names (the audit of 2026-11-26, C1-02)."""
+
+    def __init__(self, message: str, raised: str = ""):
+        super().__init__(message)
+        self.raised = raised
+
+
 def refusal_of(fn, *args, **kwargs) -> Refusal:
-    """The Refusal `fn` raises. A call that returns, or crashes instead of refusing, is an AssertionError."""
+    """The Refusal `fn` raises. A call that returns is an AssertionError, and one that crashes instead of
+    refusing is a CrashNotRefusal."""
     try:
         fn(*args, **kwargs)
     except Refusal as refusal:
         return refusal
     except Exception as exc:  # noqa: BLE001 - a crash where a refusal belongs fails the check
-        raise AssertionError(f"expected a refusal and the call raised {type(exc).__name__}") from exc
+        raise CrashNotRefusal(f"expected a refusal and the call raised {type(exc).__name__}", type(exc).__name__) from exc
     raise AssertionError("expected a refusal and the call returned")
 
 

@@ -86,7 +86,9 @@ a state as its consequence rather than as its token. The first is the violation
 code RT-15 requires and nothing declares. The second is the set of selector
 types the scan does not reach while the cast is unsealed.
 
-Exit codes: 0 clean, 1 violations found, 2 the governed input could not be read.
+Exit codes: 0 clean, 1 violations found, 2 the governed input could not be read,
+modes combined that grade different things (RETENTION_MODES_COMBINED), or the
+check crashed before a verdict (RETENTION_CHECK_CRASHED, since 2026-11-28).
 """
 
 from __future__ import annotations
@@ -4270,6 +4272,12 @@ def self_test(ctx: dict) -> int:
     failures += 0 if ok else 1
     print(f"  {'refused' if ok else 'PASSED  '}  {'run the repo scan over a staged filled selector':56} expected both modes to refuse, {note}")
 
+    # The entry over a check that crashes: exit 2, which the kernel gate reads as FAILED, never the traceback's
+    # exit 1, which it reads as unratified and refusing (the audit of 2026-11-26, C2-04).
+    ok, got = _entry_refuses_a_crash()
+    failures += 0 if ok else 1
+    print(f"  {'refused' if ok else 'PASSED  '}  {'the entry over a --policy run that crashes':56} expected RETENTION_CHECK_CRASHED and exit 2, got {got}")
+
     print()
     if failures:
         print(
@@ -4460,5 +4468,70 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+class _PlantedCrash(Exception):
+    """Raised only by the self-test's plant, so no handler in this tool takes it for a known error."""
+
+
+def entry(argv: list[str]) -> int:
+    """main, with an uncaught exception refused as exit 2. The kernel gate reads exit 1 from an UNRATIFIED entry as
+    the designed refusal, and a Python traceback also exits 1, so a crash on the real tree read as UNRATIFIED and
+    refusing (the audit of 2026-11-26, C2-04). Exit 2 reads as FAILED there."""
+    try:
+        return main(argv)
+    except Exception as exc:  # noqa: BLE001 - a crash is never a verdict, whatever raised it
+        import traceback
+
+        traceback.print_exc()
+        print(
+            "REFUSED RETENTION_CHECK_CRASHED\n"
+            "  where: tools/validate_retention.py\n"
+            f"  what:  the check raised {type(exc).__name__} before it reached a verdict. A crash exits 1, the "
+            "code of a refusal, so it is refused here with exit 2, which the kernel gate reads as FAILED rather "
+            "than as unratified and refusing\n"
+            "  moves: read the traceback above and fix the check, or the input it could not read; a crash never "
+            "stands in for a refusal",
+            file=sys.stderr,
+        )
+        return 2
+
+
+def _entry_refuses_a_crash() -> tuple[bool, object]:
+    """The entry over a --policy run whose check raises: exit 2 and RETENTION_CHECK_CRASHED, not the traceback's exit 1 (C2-04)."""
+    import contextlib
+    import io
+
+    held = globals()["check_policy"]
+
+    def crash(*_a, **_k):
+        raise _PlantedCrash("planted by the self-test")
+
+    err = io.StringIO()
+    try:
+        globals()["check_policy"] = crash
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            got = entry(["--policy", "--quiet"])
+    except Exception as exc:  # noqa: BLE001 - the crash escaping the entry is the defect under test
+        got = type(exc).__name__
+    finally:
+        globals()["check_policy"] = held
+    if not _main_runs_through_entry():
+        return False, "the file's __main__ block does not call entry, so a run of the tool bypasses it"
+    return got == 2 and "REFUSED RETENTION_CHECK_CRASHED" in err.getvalue(), got
+
+
+def _main_runs_through_entry() -> bool:
+    """The file's own __main__ block calls entry, so the process a gate starts runs through it (the second read of
+    2026-11-28, S1). Read from the source by ast, which ignores comments."""
+    import ast
+
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (isinstance(node, ast.If) and isinstance(node.test, ast.Compare)
+                and isinstance(node.test.left, ast.Name) and node.test.left.id == "__name__"):
+            return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "entry"
+                       for n in ast.walk(node))
+    return False
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(entry(sys.argv[1:]))

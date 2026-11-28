@@ -2175,10 +2175,10 @@ def must_fail_findings(ctx: dict, folder: Path) -> list[Finding]:
 
 
 def check_manifest(manifest, ctx: dict, rel: str, mdir: Path, expect_id: str | None = None,
-                   shape_only: bool = False, notes: list | None = None) -> list[Finding]:
+                   notes: list | None = None) -> list[Finding]:
     """Every check on one manifest. notes, when given, collects the adapter calls the check could not read."""
     findings = shape_findings(manifest, ctx["schema"], rel)
-    if shape_only or findings:
+    if findings:
         return findings
     m = manifest
     findings += check_params(m, rel)

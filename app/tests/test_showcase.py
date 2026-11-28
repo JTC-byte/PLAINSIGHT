@@ -705,6 +705,61 @@ def test_overlay_refuses_what_is_not_a_regular_file(ctx):
     check_overlay_refuses_what_is_not_a_regular_file(ctx)
 
 
+def check_overlay_handle_refuses_a_device_the_path_stat_missed(ctx):
+    """The open handle is checked again, so a path swapped for a device after its stat is refused (C5-06). No real
+    input reached that line: every device and pipe stops at the path's stat, and the C3 mutation run of 2026-11-28
+    left it unchecked (M31). Here the path's stat is made to answer for a regular file, as it would before a swap,
+    and the handle's own stat must refuse the device. The counts hold the stand-in and the handle test as reached,
+    since the two refusals share their wording. The device is NUL at the root of the working directory's drive on
+    Windows, which the check refuses loudly if that root is a git working tree, and /dev/null elsewhere."""
+    ov = overlay_module()
+    store = ctx.tmp / "store"
+    store.mkdir(exist_ok=True)
+    real = ctx.tmp / "real.json"
+    real.write_text("{}", encoding="utf-8")
+    regular = os.stat(real)
+    device = "\\.\\NUL" if os.name == "nt" else "/dev/null"
+    shown = str(Path(device).resolve())
+    seen = {"stat": 0, "fstat": 0}
+
+    class Os:
+        """The two names app/http/overlay.py reads from os, and no others."""
+
+        @staticmethod
+        def stat(path, *a, **k):
+            if str(path) == shown:
+                seen["stat"] += 1
+                return regular
+            return os.stat(path, *a, **k)
+
+        @staticmethod
+        def fstat(fd):
+            seen["fstat"] += 1
+            return os.fstat(fd)
+
+    ctx.mp.setitem(ov.read_overlay.__globals__, "os", Os())
+    try:
+        ov.read_overlay(device, store)
+    except ValueError as exc:
+        assert seen["stat"] == 1, f"the device's path stat was not the stand-in, so the handle test was not reached: {seen}"
+        assert seen["fstat"] == 1, f"the device's handle was never checked: {seen}"
+        assert "not a regular file" in str(exc), f"a device behind a regular path stat was refused for another reason: {exc}"
+    else:
+        raise AssertionError("a device behind a regular path stat was read as an overlay")
+
+
+def break_overlay_handle_unchecked(ctx):
+    """Every handle's stat answers for a regular file, so the second test passes whatever was opened."""
+    real = ctx.tmp / "regular.json"
+    real.write_text("{}", encoding="utf-8")
+    regular = os.stat(real)
+    ctx.mp.setattr(os, "fstat", lambda fd: regular)
+
+
+def test_overlay_handle_refuses_a_device_the_path_stat_missed(ctx):
+    check_overlay_handle_refuses_a_device_the_path_stat_missed(ctx)
+
+
 def check_case_pack_email_scan_is_linear(ctx):
     import time
 
@@ -1988,6 +2043,7 @@ CONTROLS = [
     ("an area code taken out with each fictional number", check_overlay_refuses_a_real_number_beside_a_fictional_one, break_area_code_taken_out),
     ("a fictional number joined by a hyphen, a dot or a space only", check_overlay_refuses_a_real_number_beside_a_fictional_one, break_fiction_joined_narrowly),
     ("the overlay reader admits a pipe or a device", check_overlay_refuses_what_is_not_a_regular_file, break_overlay_reads_any_file),
+    ("the overlay's handle test answers regular for any handle", check_overlay_handle_refuses_a_device_the_path_stat_missed, break_overlay_handle_unchecked),
     ("the overlay reader lets a deep file's RecursionError escape", check_overlay_refuses_what_is_not_a_regular_file, break_overlay_deep_file_uncaught),
     ("the case pack's email local part unbounded", check_case_pack_email_scan_is_linear, break_email_local_part_unbounded),
     ("a case pack's label is a switch to stored values", check_a_case_pack_never_reaches_or_names_the_store, break_pack_label_is_a_switch),

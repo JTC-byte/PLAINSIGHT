@@ -835,7 +835,9 @@ def check_verify_refuses_what_it_cannot_witness(ctx):
 
 
 def break_never_held_case_verified(ctx):
-    ctx.mp.setattr(verify_shred, "refuse_unless_held", lambda store, case_id: None)
+    # The stand-in answers as the rule does for a held case, its spelling; one returning None crashed the
+    # verify on that None and satisfied the control in place of the rule (the second read of 2026-11-28, M2).
+    ctx.mp.setattr(verify_shred, "refuse_unless_held", lambda store, case_id: case_id)
 
 
 def break_case_named_as_its_own_canary(ctx):

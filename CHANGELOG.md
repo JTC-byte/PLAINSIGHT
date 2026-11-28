@@ -22,6 +22,56 @@ needs an entry, which needs a commit.
 Nothing is released. PSE has no version, no tag, and no published artifact, and
 `CONFORMANCE.md` states the bar that would have to be met first.
 
+- **2026-11-28. The audit's banked lane items and C3's survivor: a crash satisfies a control only where a table names it, each module's control count is exact, a crash behind an unratified entry exits 2, two validators refuse a dropped mode, three `--check` modes compare bytes, the overlay's handle test gains a check, eighteen unread names go (amendment 9.37).**
+
+  **What changed.** `app/tests/test_controls.py` lets a check that fails only
+  because `helpers.refusal_of` met a crash satisfy its control only where
+  `CRASHES` names that control and the exception, five rows, and `COUNTS`
+  holds each module's exact number of controls; two breakers whose crash
+  stood in for their rule now remove the rule. `tools/validate_authorization.py`
+  and `tools/validate_retention.py` refuse an uncaught exception with exit 2,
+  so the kernel gate reads a crash behind an UNRATIFIED entry as FAILED.
+  `tools/validate.py` refuses `--kernel` or `--self-test` beside another mode,
+  and `tools/validate_cast.py` `--self-test` beside `--placeholder-scan`.
+  `tools/generate_pse.py --check`, `tools/build_corpus.py --check` and the
+  divergence register's rendering read compare bytes, so a CRLF rewrite is
+  stale, at the ingest door too. The Sherlock README states which bytes
+  `source_sha256` hashes and that no tool recomputes it. The overlay's handle
+  test, which the C3 mutation run left unchecked, has a check. Eighteen names
+  no code reads are removed.
+
+  **Which surfaces moved.** `app/tests/test_controls.py`,
+  `app/tests/helpers.py`, `app/tests/test_corpus.py`,
+  `app/tests/test_showcase.py`, `app/tests/test_door.py`,
+  `app/tests/test_retention_sweep.py`, `app/http/acts.py`,
+  `app/model/reads.py`, `app/store/db.py`, `app/store/envelope.py`,
+  `app/store/ingest.py`, `app/showcase/app.css`,
+  `connectors/sherlock/adapter.py`, `connectors/sherlock/README.md`,
+  `runner/retention_sweep.py`, `tools/validate.py`, `tools/validate_cast.py`,
+  `tools/validate_authorization.py`, `tools/validate_retention.py`,
+  `tools/generate_pse.py`, `tools/build_corpus.py`,
+  `tools/validate_divergence_register.py`, `tools/validate_manifest.py`,
+  `tools/validate_connector_conformance.py`, `tools/validate_conformance.py`,
+  `app/README.md`, `docs/PLAINSIGHT-design.md` (9.37), the handoff, the
+  worklog and its archive, and this file.
+
+  **Validation.** 509 paired controls, two more, each seen turning its check
+  red; each of the three byte fixes reverted alone seen failing its check; the
+  handle check seen failing under the mutant C3 left alive; the harness's
+  halves of C1-02 each mutated and seen failing its test; a control deleted or
+  added seen failing `COUNTS`; each new self-test row seen failing with its
+  refusal removed, and the two crash rows with `__main__` calling `main`.
+  CRASHES was read from one whole run of the controls under the heavy-run
+  lock and each row by a second model. The C3 mutation run caught 43 of 44
+  mutants on `352a1ab`. The kernel gate and the hook ran on the staged tree
+  under the lock.
+
+  **What did not change.** No doctrine, schema, ontology, policy, generated
+  file or stored row. No KERNEL_GATE entry, Makefile target or hook command is
+  added. The application refuses one thing more, a CRLF rewrite of a
+  generated file at the ingest door, and is otherwise unchanged; every
+  validator refuses what it refused before and refuses more.
+
 - **2026-11-27. Phase 1's second batch: the acts route closes four fields to the schema's tokens (amendment 9.36); the hygiene gate reads a citation into a sibling repository where it leads; the doctrine gate reconciles each marker with the Ratified table; the port-80 control closes its server.**
 
   **What changed.** A value of in_course_of, entity_type, anchor_selector_type

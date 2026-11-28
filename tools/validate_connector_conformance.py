@@ -786,11 +786,9 @@ def check_invoke(cdir: Path, manifest: dict, adapter) -> list[Finding]:
 # ---------------------------------------------------------------------------
 
 
-def grade_connector(cdir: Path, vctx: dict, pol, run_declare: bool = True) -> dict:
+def grade_connector(cdir: Path, vctx: dict, pol) -> dict:
     report = {"id": cdir.name, "declare": [], "rung4": [], "stats": {}, "version": None}
-    manifest, declare_findings = declare(cdir, vctx)
-    if run_declare:
-        report["declare"] = declare_findings
+    manifest, report["declare"] = declare(cdir, vctx)
     if manifest is None:
         return report
     report["version"] = manifest.get("version")

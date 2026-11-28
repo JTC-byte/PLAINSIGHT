@@ -448,13 +448,13 @@ def build(store, case_id: str, analyst: str, body) -> tuple[dict, str]:
     return envelope(store, case_id, analyst, etype, act, payload, [target]), text
 
 
-def mint(store, case_id: str, analyst: str, body, humans=None) -> dict:
+def mint(store, case_id: str, analyst: str, body) -> dict:
     """Build one act, run it through the door, and return what was recorded.
 
     The door runs the validator once more inside ingest_batch; the first run
     here is to return the fired codes rather than the batch refusal's prose."""
     env, text = build(store, case_id, analyst, body)
-    humans = set(config.deployment_humans() if humans is None else humans)
+    humans = set(config.deployment_humans())
     stored, _ = ingest.replay.stored_envelopes(store, case_id)
     store.attach_case(case_id, create=False)
     failures = door.validate([(1, env)], stored, door.load_policy(), humans)

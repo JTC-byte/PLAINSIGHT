@@ -184,10 +184,10 @@ def item_of_claim(conn, claim_row):
     return conn.execute("SELECT * FROM item WHERE item_id = ?", (claim_row["item_id"],)).fetchone()
 
 
-def past(expires_at: str | None, at: dt.datetime | None = None) -> bool:
+def past(expires_at: str | None) -> bool:
     if not expires_at:
         return False
-    return retention.parse_ts(expires_at) <= (at or now())
+    return retention.parse_ts(expires_at) <= now()
 
 
 def authorizations(conn, case_id: str) -> dict[str, list[dict]]:
@@ -200,7 +200,7 @@ def authorizations(conn, case_id: str) -> dict[str, list[dict]]:
     return out
 
 
-def authorization_state(acts: list[dict], at: dt.datetime | None = None) -> dict:
+def authorization_state(acts: list[dict]) -> dict:
     """The state of one authorization: its last pivot_depth_max and expires_on, and its revocation."""
     depth_max = None
     expires_on = None
@@ -214,7 +214,7 @@ def authorization_state(acts: list[dict], at: dt.datetime | None = None) -> dict
             revoked = e
     expired = False
     if expires_on:
-        expired = dt.date.fromisoformat(expires_on) < (at or now()).date()
+        expired = dt.date.fromisoformat(expires_on) < now().date()
     return {"pivot_depth_max": depth_max, "expires_on": expires_on, "revoked": revoked, "expired": expired}
 
 

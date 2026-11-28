@@ -36,9 +36,9 @@ BLOBS_DIR = "blobs"
 #: The schema name the case database is attached under.
 CASE_ALIAS = "casedb"
 
-#: Of the twelve tables docs/PLAINSIGHT-design.md amendment 9.2 names, these
-#: seven are projections, rebuilt by replay.
-PROJECTION_TABLES_PLANE = ("run", "coverage_interval")
+#: Of the twelve tables docs/PLAINSIGHT-design.md amendment 9.2 names, seven are
+#: projections, rebuilt by replay: run and coverage_interval in the plane, and
+#: these five in the case database.
 PROJECTION_TABLES_CASE = ("item", "claim", "node", "edge", "case_rollup")
 
 #: A uuid, anchored at both ends of the string. It ends in \Z and not $, because every caller uses match and $

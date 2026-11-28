@@ -59,7 +59,6 @@ button { cursor: pointer; }
 .skip:focus { left: 12px; }
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }
-.nowrap { white-space: nowrap; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
 
 /* ── top bar ─────────────────────────────────────────────────────────── */
@@ -191,9 +190,6 @@ button.pill { cursor: pointer; }
 .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn.primary .kbd { background: var(--bg); color: var(--ink); border-color: var(--bg); }
 .btn.primary:hover { background: #ffffff; }
-.btn.ghost { background: transparent; }
-.linkish { background: none; border: 0; padding: 0; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
-.linkish:hover { color: var(--ink); }
 .generated { font-style: italic; }
 .struck { text-decoration: line-through; text-decoration-thickness: 1.5px; }
 
@@ -436,8 +432,6 @@ details.fold > .post { padding-left: 34px; background: rgba(255, 255, 255, .012)
 }
 .focusnode .ph { width: 116px; height: 116px; border-radius: 50%; overflow: hidden; border: 2px solid var(--ink); box-shadow: 0 0 0 10px rgba(236, 238, 241, .05), 0 10px 30px rgba(0, 0, 0, .5); background: var(--surface-3); }
 .focusnode[aria-pressed="true"] .ph { box-shadow: 0 0 0 4px var(--ink), 0 10px 30px rgba(0, 0, 0, .5); }
-.focusnode .fl { font-family: var(--mono); font-size: 13.5px; font-weight: 600; background: rgba(14, 16, 20, .85); padding: 2px 10px; border-radius: 8px; }
-.focusnode .fs { font-size: 11.5px; color: var(--muted); margin-top: -6px; background: rgba(14, 16, 20, .85); padding: 0 8px; border-radius: 6px; }
 .elabel {
   position: absolute; transform: translate(-50%, -50%);
   padding: 2px 9px; border-radius: 999px;
@@ -456,7 +450,6 @@ details.fold > .post { padding-left: 34px; background: rgba(255, 255, 255, .012)
 .swatch.fus { border-top: 2px solid #9aa2ad; }
 .swatch.gone { border-top: 2px solid #4b535e; }
 .web-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
-.web-common { position: absolute; left: 16px; top: 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
 
 .panel { position: sticky; top: calc(var(--top) + var(--status) + 70px); max-height: calc(100vh - var(--top) - var(--status) - 90px); overflow: auto; }
 .kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; font-size: 13.5px; }

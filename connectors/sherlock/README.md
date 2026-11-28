@@ -25,6 +25,18 @@ upstream false-positive exclusion list as the audit read it, and the three
 sites whose `url` has no username slot (SH-R15). It holds no username:
 `username_claimed` was never read.
 
+The file's `source_sha256` records the sha256 of `data.json` as the Windows
+clone checked it out, with CRLF line endings, and no tool in this repository
+recomputes it. `data.json` is not vendored and no gate reaches the network, so
+the tests check only that `site_facts.json` agrees with itself and with the
+audit's counts, not that it agrees with the upstream file. The blob at
+`9100f9d` holds LF endings and hashes to
+`3fdfc6694c5cd99798881215554b09e617c6d5284a6219fae309882566a9fb30`, which is
+also what the raw host serves at run time; the same blob with each LF written
+as CRLF hashes to the recorded value. Both were measured on 2026-11-28 from the
+local clone (the audit of 2026-11-26, C6-02, and its second read). Whether the
+file should record the blob's hash instead is open.
+
 | File | What it is |
 |---|---|
 | `manifest.yaml` | The declarations. It passes the manifest gate since the move SH-R5 names was built on 2026-10-28; the maintainer decides whether that move stands. |

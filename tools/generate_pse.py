@@ -946,8 +946,9 @@ def check_all(rendered: dict[str, str], paths: dict[str, Path], quiet: bool) -> 
         if not path.is_file():
             stale.append((rel, "missing"))
             continue
-        on_disk = path.read_text(encoding="utf-8")
-        if on_disk != text:
+        # Bytes, as the header says: read_text would turn CRLF into LF and pass a file the writer never
+        # wrote (the audit of 2026-11-26, C6-03).
+        if path.read_bytes() != text.encode("utf-8"):
             stale.append((rel, "differs from what the model generates"))
     if stale:
         for rel, why in stale:

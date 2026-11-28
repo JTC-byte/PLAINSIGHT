@@ -8,8 +8,12 @@ projection mechanism, not the truth of any identity in the fixture.
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import importlib.util
+import inspect
 from collections import Counter
+from pathlib import Path
 
 from app import config
 from app.store import door
@@ -47,6 +51,53 @@ def break_corpus_reader_drops_a_row(ctx):
     ctx.mp.setattr(helpers, "corpus_events", lambda: real()[:-1])
 
 
+def _tool(name):
+    """A tool module loaded from its file under a test-only name, so the import touches no gate state."""
+    path = config.REPO_ROOT / "tools" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{name}_for_test_corpus", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_generated_checks_compare_bytes(ctx):
+    """Each --check over a generated file compares bytes, so a CRLF rewrite of a file its writer emits with LF is
+    stale (the audit of 2026-11-26, C6-03). Each case also passes the LF file, so the refusal is not vacuous."""
+    lf, crlf = b"a\nb\n", b"a\r\nb\r\n"
+    gen = _tool("generate_pse")
+    ctx.mp.setattr(gen, "ROOT", ctx.tmp)
+    ctx.mp.setattr(gen, "_refuse", lambda *a, **k: None)
+    art = ctx.tmp / "artifact.json"
+    for data, want in ((lf, 0), (crlf, 1)):
+        art.write_bytes(data)
+        assert gen.check_all({"x": "a\nb\n"}, {"x": art}, True) == want, f"generate_pse --check over {data!r}"
+    corpus = _tool("build_corpus")
+    ctx.mp.setattr(corpus, "ROOT", ctx.tmp)
+    ctx.mp.setattr(corpus, "MUST_PASS", ctx.tmp / "must-pass.jsonl")
+    ctx.mp.setattr(corpus, "MUST_FAIL", ctx.tmp / "must-fail.jsonl")
+    ctx.mp.setattr(corpus, "render", lambda: ("a\nb\n", "a\nb\n"))
+    corpus.MUST_FAIL.write_bytes(lf)
+    for data, want in ((lf, 0), (crlf, 1)):
+        corpus.MUST_PASS.write_bytes(data)
+        assert corpus.main(["--check", "--quiet"]) == want, f"build_corpus --check over {data!r}"
+    vdr = _tool("validate_divergence_register")
+    ctx.mp.setattr(vdr, "RENDERED", ctx.tmp / "divergence-register.md")
+    vdr.RENDERED.write_bytes(crlf)
+    assert vdr.read_rendered() == "a\r\nb\r\n", "the rendering's CRLF endings were lost in the read"
+    calls = {n.func.id for n in ast.walk(ast.parse(inspect.getsource(vdr.load_context)))
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert "read_rendered" in calls, "load_context no longer reads the rendering through read_rendered"
+
+
+def break_check_reads_decoded_text(ctx):
+    """Every read_bytes answers what read_text would, the comparison each tool made before C6-03."""
+    ctx.mp.setattr(Path, "read_bytes", lambda self: Path.read_text(self, encoding="utf-8").encode("utf-8"))
+
+
+def test_generated_checks_compare_bytes(ctx):
+    check_generated_checks_compare_bytes(ctx)
+
+
 def test_corpus_counts(ctx):
     check_corpus_counts(ctx)
 
@@ -58,4 +109,5 @@ def test_source_is_tracked_and_unmodified():
 
 CONTROLS = [
     ("the corpus reader drops a row", check_corpus_counts, break_corpus_reader_drops_a_row),
+    ("a --check reads decoded text", check_generated_checks_compare_bytes, break_check_reads_decoded_text),
 ]

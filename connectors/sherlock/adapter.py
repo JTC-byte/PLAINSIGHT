@@ -125,7 +125,6 @@ SITE_FACTS = HERE / "site_facts.json"
 
 CSV_COLUMNS = ("username", "name", "url_main", "url_user", "exists", "http_status", "response_time_s")
 STATUSES = ("Claimed", "Available", "Unknown", "Illegal", "WAF")
-ADAPTER_STATES = ("ok", "empty", "throttled", "auth_failed", "blocked", "malformed", "error")
 OUTCOMES = ("hit", "miss", "error", "throttled", "ambiguous")
 
 NEG_AVAILABLE = "site_rule_reports_available"

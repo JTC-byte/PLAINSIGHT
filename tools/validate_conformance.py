@@ -43,7 +43,8 @@ implemented and refuse. `policy/subject-authorization.yaml`,
 and carry no dated row in `doctrine/DOCTRINE_STATUS.md`, and an unratified
 criterion refuses rather than permits. **An UNRATIFIED entry runs its command and
 asserts the refusal.** Exit 1 is the state the entry describes. Exit 2 means a
-governed input could not be read, which is a failure of the tool rather than the
+governed input could not be read, or, for the two tools behind these entries since
+2026-11-28, that the check crashed, which is a failure of the tool rather than the
 state, so it is reported as one. Exit 0 means the entry itself is now wrong,
 because the check permits and the list still says it refuses, and that is refused
 as a gate-list inconsistency. The inversion is what keeps a designed refusal
@@ -317,8 +318,8 @@ KERNEL_GATE = (
         "projections, rebuild and replay, the retention sweep's refusals, the loopback "
         "server, its routes, the egress guard and the notice stream, and the static "
         "front end, each over the must-pass corpus and claiming coverage rather than "
-        "correctness. app/tests/test_controls.py runs the paired negative controls (507 since "
-        "amendment 9.36 of 2026-11-27) "
+        "correctness. app/tests/test_controls.py runs the paired negative controls (509 since "
+        "amendment 9.37 of 2026-11-28) "
         "inside the suite and fails it when a check stays green with its mechanism "
         "removed. --tb=short keeps a failure to its assertion line. It took 11 "
         "minutes 19 seconds on the Windows 11 workstation with Python 3.14.0 on "

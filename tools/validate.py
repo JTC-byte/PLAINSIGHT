@@ -41,7 +41,8 @@ fires on every `attempted_and_absent` until a connector's canary proves a field
 no exemption.
 
 Exit codes: 0 clean, 1 a violation or a failed fixture, 2 the schema, the
-policy, or a corpus could not be read.
+policy, or a corpus could not be read, or --kernel or --self-test was given
+beside another mode (VALIDATE_MODES_COMBINED).
 """
 
 from __future__ import annotations
@@ -50,7 +51,6 @@ import argparse
 import json
 import re
 import sys
-from collections import deque
 from pathlib import Path
 
 try:
@@ -778,11 +778,29 @@ def self_test(pol: Policy, humans: set[str]) -> int:
             if rc != 2 or "REFUSED CORPUS_UNREADABLE" not in err.getvalue():
                 print(f"SELF-TEST FAIL a corpus holding {label}: expected CORPUS_UNREADABLE and exit 2, got {rc}")
                 failures += 1
+    # The entry itself over --self-test beside --must-fail: it must refuse before either runs (C2-06). The self-test
+    # is stood in for here, so a guard taken out shows as the stand-in running rather than as a recursion.
+    ran = []
+    real_self_test = globals()["self_test"]
+    globals()["self_test"] = lambda *_: ran.append(1) or 0
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = main(["--self-test", "--must-fail", str(MUST_FAIL), "--quiet"])
+    except SystemExit as exc:
+        rc = exc.code
+    finally:
+        globals()["self_test"] = real_self_test
+    if rc != 2 or ran or "REFUSED VALIDATE_MODES_COMBINED" not in err.getvalue():
+        print(f"SELF-TEST FAIL --self-test beside --must-fail: expected VALIDATE_MODES_COMBINED and exit 2 before "
+              f"either ran, got {rc}{' after the self-test ran' if ran else ''}")
+        failures += 1
     if failures:
         return 1
     print(
         f"validate --self-test ok: {len(cases)} deliberate breaks, {len(cases)} caught; "
-        "an empty corpus of either kind refused, naming its writer; an unreadable corpus refused with exit 2"
+        "an empty corpus of either kind refused, naming its writer; an unreadable corpus refused with exit 2; "
+        "--self-test beside another mode refused"
     )
     return 0
 
@@ -818,6 +836,19 @@ def _main(argv: list[str]) -> int:
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
     humans = set(args.human_identity) or set(DEFAULT_HUMANS)
+
+    # One call grades one thing, as in validate_retention and validate_authorization since 2026-10-01. --file,
+    # --must-pass and --must-fail combine, and that call runs each. Until the audit of 2026-11-26 (C2-06), --kernel
+    # or --self-test beside another mode ran alone and dropped the rest, so --must-fail with an absent path exited 0.
+    modes = [m for m in ("kernel", "self_test", "file", "must_pass", "must_fail") if getattr(args, m)]
+    if len(modes) > 1 and not set(modes) <= {"file", "must_pass", "must_fail"}:
+        ap.error(
+            "REFUSED VALIDATE_MODES_COMBINED: "
+            + ", ".join("--" + m.replace("_", "-") for m in modes)
+            + " grade different things, and --kernel or --self-test beside another mode ran alone and dropped "
+            "the rest until 2026-11-28. moves: run --kernel or --self-test on its own; --file, --must-pass and "
+            "--must-fail combine, and that call runs each"
+        )
 
     if args.kernel:
         import subprocess

@@ -67,11 +67,11 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def ingest_path(store, path, humans=None) -> IngestResult:
+def ingest_path(store, path) -> IngestResult:
     """The CLI path: check the source, read its rows, ingest them."""
     source, data = door.read_source(path, store.environment)
     rows = door.parse_rows(data)
-    return ingest_batch(store, rows, humans, source=source)
+    return ingest_batch(store, rows, source=source)
 
 
 #: Where a batch comes from: a file through the CLI, an analyst act the server

@@ -156,6 +156,9 @@ def break_source_rule_open(ctx):
     ctx.mp.setattr(door, "is_allowed_source", lambda rel: True)
     ctx.mp.setattr(door, "git_tracked", lambda rel: True)
     ctx.mp.setattr(door, "git_unmodified", lambda rel: True)
+    # The rule's fourth predicate since 9.35. Left standing, it crashed on a path outside the repository, and
+    # that crash satisfied the control in place of the rule (the second read of 2026-11-28, M2).
+    ctx.mp.setattr(door, "git_bytes_are_head", lambda rel, data: True)
 
 
 def test_source_rule(ctx):
@@ -192,10 +195,10 @@ def check_ingest_parses_the_bytes_it_checked(ctx):
 
 
 def break_second_read_restored(ctx):
-    def ingest_path_before_the_fix(store, path, humans=None):
+    def ingest_path_before_the_fix(store, path):
         source = door.check_source(path, store.environment)
         rows = door.read_rows(path)
-        return ingest.ingest_batch(store, rows, humans, source=source)
+        return ingest.ingest_batch(store, rows, source=source)
 
     ctx.mp.setattr(ingest, "ingest_path", ingest_path_before_the_fix)
 
@@ -232,10 +235,9 @@ def test_bytes_not_head_refused(ctx):
 def check_deep_line_refused_as_not_json(ctx):
     deep = ctx.tmp / "deep.jsonl"
     deep.write_bytes(b"[" * 50000 + b"\n")
-    try:
-        r = refusal_of(door.read_rows, deep)
-    except RecursionError:
-        raise AssertionError("a deep line escaped the door as a RecursionError") from None
+    # refusal_of turns a RecursionError into a CrashNotRefusal that names it, which CRASHES allows only under the
+    # control that restores the parse as it was before 9.35.
+    r = refusal_of(door.read_rows, deep)
     assert r is not None and r.code == "ROW_SHAPE_INVALID", r
 
 

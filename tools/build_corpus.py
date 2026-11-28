@@ -4,7 +4,7 @@
 Writes `conformance/must-pass.jsonl` and `conformance/must-fail.jsonl` from the
 fixture tables below. Both files are generated artifacts in the same sense as
 the schema: this tool is their only writer, and `--check` regenerates them in
-memory and refuses on any difference, so a fixture cannot be edited by hand
+memory and refuses on any byte of difference, so a fixture cannot be edited by hand
 into passing.
 
 The must-pass corpus is one synthetic case. Every one of the model's 37
@@ -459,7 +459,9 @@ def main(argv: list[str]) -> int:
     must_pass, must_fail = render()
     targets = ((MUST_PASS, must_pass), (MUST_FAIL, must_fail))
     if args.check:
-        stale = [p for p, text in targets if not p.is_file() or p.read_text(encoding="utf-8") != text]
+        # Bytes, so a corpus rewritten with CRLF endings is stale too; read_text turned CRLF into LF and passed
+        # it (the audit of 2026-11-26, C6-03).
+        stale = [p for p, text in targets if not p.is_file() or p.read_bytes() != text.encode("utf-8")]
         if stale:
             for p in stale:
                 print(

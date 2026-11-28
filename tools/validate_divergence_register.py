@@ -1053,6 +1053,14 @@ def upstream_path(register: dict) -> Path:
     return ROOT / rel
 
 
+def read_rendered() -> str | None:
+    """The rendering on disk as written, or None when it is absent. Decoded from its bytes rather than by
+    read_text, which turns CRLF into LF, so a rendering with CRLF endings differs from what the renderer writes
+    and DR_RENDER_STALE and render_divergence_register.py --check both refuse it (the audit of 2026-11-26,
+    C6-03)."""
+    return RENDERED.read_bytes().decode("utf-8") if RENDERED.is_file() else None
+
+
 def load_context() -> dict:
     text = _read_text(REGISTER, "the register", "write spec/divergence-register.yaml, or move the divergence-register gate to PENDING in tools/validate_conformance.py")
     try:
@@ -1148,7 +1156,7 @@ def load_context() -> dict:
                     doc = None
             surfaces[rel] = doc
 
-    rendered = RENDERED.read_text(encoding="utf-8") if RENDERED.is_file() else None
+    rendered = read_rendered()
 
     return {
         "register": register,

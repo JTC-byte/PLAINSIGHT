@@ -34,8 +34,6 @@ from app import config
 LAYER_MODEL = config.REPO_ROOT / "spec" / "layer-model.yaml"
 RETENTION_TOOL = config.REPO_ROOT / "tools" / "validate_retention.py"
 
-OPTIONAL_KEYS = ("lineage", "lineage.transform", "source.sw_version")
-
 
 def canonical(obj) -> bytes:
     """Canonical JSON: sorted keys, no whitespace, UTF-8."""

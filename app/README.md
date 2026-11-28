@@ -603,7 +603,10 @@ place. The command lives under runner because app imports nothing from runner.
 `python -m pytest app -q` runs every test under `app/tests`. Each store lives
 under a temporary directory outside the repository, and each check is paired
 with a negative control in `app/tests/test_controls.py`, which fails the suite
-when a check stays green with its mechanism removed.
+when a check stays green with its mechanism removed. A check that fails only
+because `refusal_of` met a crash satisfies its control only where `CRASHES`
+names that control and the exception, and `COUNTS` holds each module's exact
+number of controls (amendment 9.37).
 
 Since 2026-10-28 the suite is the kernel gate's app-tests entry, a line of
 `make test`, and CI's Application tests step, each run as

@@ -141,9 +141,6 @@ PRODUCER = "runner-sweep"
 #: The policy's cadence step this job is.
 CADENCE_WHEN = "daily"
 
-#: The kernel gate entry that holds RT-13's finding check (tools/validate_conformance.py).
-FINDING_ENTRY = "retention-finding"
-
 
 def _load_by_path(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
